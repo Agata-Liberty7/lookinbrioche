@@ -731,6 +731,55 @@
   .production-v3-prep {border-top:1px solid var(--border);padding-top:16px;}
 }
 
+
+/* PLANNING ORDERS SEPARATION V4 2026-11-29 */
+/* Responsive production information: maintain separation between KPIs and table on all widths. */
+.production-mobile-kpis {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0 16px;}
+.production-mobile-kpi {display:flex;flex-direction:column;justify-content:center;min-width:0;background:var(--card2);border-radius:10px;padding:13px 10px;box-sizing:border-box;}
+.production-mobile-kpi b {display:block;font-size:clamp(15px,2vw,22px);line-height:1.2;overflow-wrap:normal;word-break:normal;font-variant-numeric:tabular-nums;}
+.production-mobile-kpi span {display:block;font-size:11px;line-height:1.35;color:var(--text3);margin-top:5px;}
+.production-v5-dough-split {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:12px 0 16px;}
+.production-v5-dough-split > div {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:7px;min-width:0;background:var(--card2);border-radius:9px;padding:11px;box-sizing:border-box;}
+.production-v5-dough-split span {min-width:0;overflow-wrap:anywhere;font-size:12px;}
+.production-v5-dough-split b {white-space:nowrap;font-size:14px;font-variant-numeric:tabular-nums;}
+.production-v4-table {width:100%;border-collapse:collapse;table-layout:fixed;margin:14px 0;}
+.production-v4-table th,.production-v4-table td {box-sizing:border-box;vertical-align:middle;border-bottom:1px solid var(--border);padding:11px 9px;font-size:13px;line-height:1.35;overflow-wrap:normal;word-break:normal;}
+.production-v4-table th {text-align:right;font-size:11px;color:var(--text3);font-weight:800;}
+.production-v4-table td {text-align:right;font-variant-numeric:tabular-nums;}
+.production-v4-table th:first-child,.production-v4-table td:first-child {width:43%;text-align:left;padding-left:0;overflow-wrap:anywhere;}
+.production-v4-table th:last-child,.production-v4-table td:last-child {padding-right:0;}
+.production-v4-table td:nth-child(2) {font-weight:800;}
+.production-v4-total td {font-weight:900;}
+.production-card .production-section {margin-top:18px;}
+.production-v3-prep {margin-top:22px;border-top:1px solid var(--border);padding-top:15px;}
+.planning-client-summary {margin-top:15px;padding-top:10px;border-top:1px solid var(--border);}
+.planning-client-table {width:100%;border-collapse:collapse;table-layout:fixed;}
+.planning-client-table th,.planning-client-table td {padding:7px 3px;border-top:1px solid var(--border);font-size:11px;line-height:1.35;vertical-align:top;}
+.planning-client-table th {color:var(--text3);font-weight:700;}
+.planning-client-table th:first-child,.planning-client-table td:first-child {width:55%;text-align:left;overflow-wrap:anywhere;}
+.planning-client-table th:not(:first-child),.planning-client-table td:not(:first-child) {text-align:right;white-space:nowrap;}
+@media (min-width:701px) and (max-width:980px) {
+  .production-card {min-width:0;max-width:100%;box-sizing:border-box;}
+  .production-card-header {display:flex;flex-wrap:wrap;gap:12px;}
+  .production-v4-table th,.production-v4-table td {padding:10px 6px;font-size:12px;}
+  .production-v4-table th {font-size:11px;}
+  .production-v4-table th:first-child,.production-v4-table td:first-child {width:41%;}
+  .production-mobile-kpi {padding:12px 8px;}
+}
+@media (max-width:700px) {
+  .production-mobile-kpis {gap:7px;}
+  .production-mobile-kpi {padding:10px 7px;}
+  .production-mobile-kpi b {font-size:16px;}
+  .production-mobile-kpi span {font-size:10px;}
+  .production-v5-dough-split {grid-template-columns:1fr;gap:7px;}
+  .production-v4-table th,.production-v4-table td {padding:9px 3px;font-size:11px;}
+  .production-v4-table th {font-size:10px;}
+  .production-v4-table th:first-child,.production-v4-table td:first-child {width:39%;}
+  .planning-client-table th,.planning-client-table td {font-size:11px;}
+}
+
+.orders-production-split{display:grid;gap:14px;min-width:0}.orders-production-overview{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:12px;color:var(--text3)}.orders-production-overview b{color:var(--text)}.orders-production-day{box-sizing:border-box;min-width:0}
+.orders-shift-note{padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--card,#24150e);font-size:12px;line-height:1.55}.orders-shift-note-heading{font-weight:750;color:var(--text)}.orders-shift-note-detail{margin-top:3px;color:var(--text3);overflow-wrap:anywhere}
 </style>
   <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32-v7.png">
   <link rel="shortcut icon" type="image/png" href="/icons/favicon-32-v7.png">
@@ -2678,6 +2727,78 @@ function adminMergeFixedAndActualItems(
   return result;
 }
 
+/* PLANNING FRIED ORDER ROUTING V1 2026-11-30 */
+/* PLANNING FRIED NEXT DAY FIX 2026-11-30 */
+// Production routing is independent from the customer's delivery date.
+// A frying item is scheduled on the latest frying/mixed day ON OR BEFORE
+// delivery, never after it, and never into a past production date.
+function adminIsFriedProductionItem(item, catalogById) {
+  const id = String(item?.id || item?.productId || '').trim();
+  const product = catalogById.get(id);
+  const text = [
+    item?.sku, item?.name, item?.internalName,
+    product?.sku, product?.internalName,
+    product ? adminProductName(product) : ''
+  ].filter(Boolean).join(' ');
+  return /\bfrit(?:o|a|os|as)\b/i.test(text) ||
+    (product && adminProductProductionMode(product) === 'fry');
+}
+function adminIsFryingProductionDate(date) {
+  const mode = adminProductionDayConfig(date)?.mode;
+  return mode === 'fry' || mode === 'mixed';
+}
+function adminFryingDateForDelivery(deliveryDate) {
+  if (!adminDateOnly(deliveryDate)) return '';
+  // Production date is the next frying/mixed day ON or AFTER the
+  // requested delivery date. The order and its delivery date never change.
+  for (let offset = 0; offset <= 35; offset += 1) {
+    const candidate = adminAddDateDays(deliveryDate, offset);
+    if (candidate && adminIsFryingProductionDate(candidate)) return candidate;
+  }
+  return '';
+}
+
+function adminProductionOrderItemsForDate(date) {
+  const catalogById = new Map(
+    (_catalog || []).map(product => [String(product?.id || ''), product])
+  );
+  const orders = [];
+  const shifted = [];
+  const unresolved = [];
+  (_orders || []).forEach(order => {
+    if (!['confirmed', 'done'].includes(String(order?.status || ''))) return;
+    const deliveryDate = String(order?.delivery?.date || '');
+    if (!adminDateOnly(deliveryDate)) return;
+    // Existing date matcher may implement delivery data fallbacks;
+    // original delivery date remains unchanged in the actual order.
+    const onDeliveryDay = adminOrderMatchesDate(order, date, date);
+    // Only the delivery date and future production dates are relevant.
+    const dateWithinWindow =
+      date >= deliveryDate &&
+      date <= adminAddDateDays(deliveryDate, 35);
+    if (!onDeliveryDay && !dateWithinWindow) return;
+    const targetFryDate = adminFryingDateForDelivery(deliveryDate);
+    const selected = (order.items || []).filter(item => {
+      if (!adminIsReportProductItem(item, order)) return false;
+      if (!adminIsFriedProductionItem(item, catalogById)) {
+        return onDeliveryDay;
+      }
+      if (!targetFryDate) {
+        if (onDeliveryDay) {
+          unresolved.push(String(item?.name || item?.sku || 'Fried item'));
+        }
+        return onDeliveryDay;
+      }
+      if (targetFryDate === date && deliveryDate !== date) {
+        shifted.push(deliveryDate);
+      }
+      return targetFryDate === date;
+    });
+    if (selected.length) orders.push({ ...order, items: selected });
+  });
+  return { orders, shifted, unresolved };
+}
+
 function adminBuildProductionDayPlan(date) {
   const dayConfig =
     adminProductionDayConfig(date) || {
@@ -2686,17 +2807,8 @@ function adminBuildProductionDayPlan(date) {
       temporary: false
     };
 
-  const confirmedOrders =
-    (_orders || []).filter(order =>
-      ['confirmed', 'done'].includes(
-        String(order?.status || '')
-      ) &&
-      adminOrderMatchesDate(
-        order,
-        date,
-        date
-      )
-    );
+  const fryRouting = adminProductionOrderItemsForDate(date);
+  const confirmedOrders = fryRouting.orders;
 
   const ordersByClient = new Map();
 
@@ -2910,6 +3022,8 @@ function adminBuildProductionDayPlan(date) {
     date,
     dayConfig,
     confirmedOrders,
+    fryShiftedFromDates: [...new Set(fryRouting.shifted)],
+    fryUnresolvedProducts: [...new Set(fryRouting.unresolved)],
     confirmedUnits,
     fixedUnits,
     occupiedUnits,
@@ -4343,6 +4457,19 @@ function renderWeeklyPlanning() {
       );
     }
 
+    if (plan.fryShiftedFromDates?.length) {
+      alerts.push(
+        '↪ Fried items moved from ' +
+        plan.fryShiftedFromDates.map(adminPlanningShortDate).join(', ')
+      );
+    }
+    if (plan.fryUnresolvedProducts?.length) {
+      alerts.push(
+        '⚠ No frying/mixed day configured in next 35 days: ' +
+        plan.fryUnresolvedProducts.join(', ')
+      );
+    }
+
     cards.push(`
       <article
         class="
@@ -4677,6 +4804,22 @@ function renderWeeklyPlanning() {
         }
 
 
+        ${plan.fixedClientRows.length ? `
+          <div class="planning-client-summary">
+            <div class="planning-section-title">Clients</div>
+            <table class="planning-client-table">
+              <thead><tr><th>Client</th><th>Plan</th><th>Confirmed</th></tr></thead>
+              <tbody>${plan.fixedClientRows.map(row=>`
+                <tr>
+                  <td>${adminEscape(row.clientName)}</td>
+                  <td>${adminEscape(row.planUnits)}</td>
+                  <td>${adminEscape(row.actualUnits)}</td>
+                </tr>
+              `).join('')}</tbody>
+            </table>
+          </div>
+        ` : ''}
+
         <button
           type="button"
           class="planning-open-day"
@@ -4697,325 +4840,105 @@ function renderWeeklyPlanning() {
 }
 
 
-function renderProductionDaySummary(
-  date,
-  el
-) {
-  const plan =
-    adminBuildProductionDayPlan(date);
 
-  const rows =
-    adminProductionRowsFromItems(
-      plan.plannedItems
-    );
-
-  const prep =
-    adminPrepTasksForDate(date);
-
-  const totalUnits =
-    rows.reduce(
-      (sum, row) =>
-        sum + Number(row.qty || 0),
-      0
-    );
-
-  const totalDough =
-    rows.reduce(
-      (sum, row) =>
-        sum + Number(row.doughTotal || 0),
-      0
-    );
-
-  const totalFilling =
-    rows.reduce((sum,row) => sum + Number(row.fillingTotal || 0),0);
-  const ovenDough = rows.filter(row => row.productionMode !== 'fry')
-    .reduce((sum,row) => sum + Number(row.doughTotal || 0),0);
-  const fryDough = rows.filter(row => row.productionMode === 'fry')
-    .reduce((sum,row) => sum + Number(row.doughTotal || 0),0);
-
-  const capacity =
-    Number(plan.dayConfig?.capacity);
-
-  const hasCapacity =
-    Number.isFinite(capacity) &&
-    capacity > 0;
-
-  const freeUnits =
-    hasCapacity
-      ? capacity - plan.occupiedUnits
-      : null;
-
-  const dateObject =
-    adminDateOnly(date);
-
-  const shortDate =
-    dateObject
-      ? `${String(dateObject.getDate()).padStart(2,'0')}/${String(dateObject.getMonth()+1).padStart(2,'0')}`
-      : adminProductionDateText(date, date);
-
-  const weekday =
-    dateObject
-      ? dateObject.toLocaleDateString(
-          'en-GB',
-          { weekday:'short' }
-        )
-      : '';
-
-  const mode =
-    plan.dayConfig?.mode;
-
-  const modeLabel =
-    mode === 'fry'
-      ? 'Frying'
-      : mode === 'mixed'
-        ? 'Mixed'
-        : mode === 'off'
-          ? 'Closed'
-          : 'Oven';
-
-  const title =
-    [shortDate, weekday, modeLabel]
-      .filter(Boolean)
-      .join(' · ');
-
-  const headerMeta = [
-    `${plan.confirmedUnits} units confirmed`,
-    plan.fixedUnits > 0
-      ? `${plan.fixedUnits} fixed`
-      : '',
-    hasCapacity
-      ? (
-          freeUnits >= 0
-            ? `${freeUnits} free`
-            : `${Math.abs(freeUnits)} over`
-        )
-      : 'capacity not set'
-  ]
-    .filter(Boolean)
-    .join(' · ');
-
-  const capacityMain =
-    hasCapacity
-      ? `${plan.occupiedUnits} / ${capacity}`
-      : `${plan.occupiedUnits} units`;
-
-  const capacitySub =
-    hasCapacity
-      ? (
-          freeUnits >= 0
-            ? `${freeUnits} free`
-            : `${Math.abs(freeUnits)} over capacity`
-        )
-      : 'Capacity not set';
-
-  const prepTargetDates =
-    [
-      ...new Set(
-        (prep.tasks || [])
-          .map(task =>
-            String(task.targetDate || '')
-          )
-          .filter(Boolean)
-      )
-    ];
-
-  const prepTitle =
-    prepTargetDates.length === 1
-      ? `Prep for ${adminProductionDateText(
-          prepTargetDates[0],
-          prepTargetDates[0]
-        )}`
-      : prepTargetDates.length > 1
-        ? 'Prep ahead'
-        : 'Prep';
-
-
-  el.innerHTML = `
-    <div class="info-box production-card">
-
-      <!-- DAY HEADER -->
-      <div class="production-card-header">
-
-        <div>
-          <div class="production-card-title">
-            🥐 ${adminEscape(title)}
-          </div>
-
-          <div class="production-card-meta">
-            ${adminEscape(headerMeta)}
-          </div>
-        </div>
-
-        <div class="production-capacity-compact">
-          <span>Capacity</span>
-          <b>${adminEscape(capacityMain)}</b>
-          <span>${adminEscape(capacitySub)}</span>
-        </div>
-
-      </div>
-
-
-      <!-- TODAY'S PRODUCTION: always-visible production task and ingredient weights -->
-      <div class="production-section">
-        <div class="production-section-title">Production plan</div>
-        <div class="production-mobile-kpis">
-          <div class="production-mobile-kpi"><b>${totalUnits}</b><span>units</span></div>
-          <div class="production-mobile-kpi"><b>${adminProductionWeightText(totalDough)}</b><span>total dough</span></div>
-          <div class="production-mobile-kpi"><b>${adminProductionWeightText(totalFilling)}</b><span>total filling</span></div>
-        </div>
-        <div class="production-v5-dough-split">
-          <div><span>Masa brioche · Hornear</span><b>${adminProductionWeightText(ovenDough)}</b></div>
-          <div><span>Masa de levadura · Freír</span><b>${adminProductionWeightText(fryDough)}</b></div>
-        </div>
-        <table class="production-v4-table">
-          <thead><tr><th>Product</th><th>Units</th><th>Dough</th><th>Filling</th></tr></thead>
-          <tbody>
-            ${rows.length ? rows.map(row=>`
-              <tr>
-                <td>${adminEscape(row.label)}</td>
-                <td>${row.qty}</td>
-                <td>${adminProductionWeightText(row.doughTotal)}</td>
-                <td>${adminProductionWeightText(row.fillingTotal)}</td>
-              </tr>
-            `).join('') : '<tr><td colspan="4">No production planned.</td></tr>'}
-            <tr class="production-v4-total"><td>Total</td><td>${totalUnits}</td><td>${adminProductionWeightText(totalDough)}</td><td>${adminProductionWeightText(totalFilling)}</td></tr>
-          </tbody>
-        </table>
-
-      </div>
-
-            <!-- PRODUCTION WARNINGS -->
-      ${
-        plan.dayConfig?.mode === 'off' &&
-        plan.occupiedUnits > 0
-          ? `
-            <div class="production-inline-warning">
-              ⚠ Production exists on a closed day.
-            </div>
-          `
-          : ''
-      }
-
-      ${
-        plan.incompatibleProducts.length
-          ? `
-            <details class="production-warning">
-
-              <summary>
-                ⚠ Technology mismatch ·
-                ${plan.incompatibleProducts.length}
-              </summary>
-
-              <div class="production-warning-details">
-                ${adminEscape(
-                  plan.incompatibleProducts.join(', ')
-                )}
-              </div>
-
-            </details>
-          `
-          : ''
-      }
-
-      ${
-        plan.pendingAssortment > 0
-          ? `
-            <div class="production-inline-warning">
-              ⏳ ${plan.pendingAssortment}
-              units waiting for assortment
-            </div>
-          `
-          : ''
-      }
-
-
-      <!-- PREP -->
-      <div class="production-section production-v3-prep">
-
-        <div class="production-section-title">
-          ${adminEscape(prepTitle)}
-        </div>
-
-        ${
-          prep.tasks.length
-            ? prep.tasks.map(task => {
-
-                const showTaskDate =
-                  prepTargetDates.length > 1;
-
-                return `
-                  <div class="production-prep-row">
-
-                    <span>
-                      ${adminEscape(task.label)}
-
-                      ${
-                        showTaskDate
-                          ? `
-                            <span style="color:var(--text3)">
-                              · ${adminEscape(
-                                adminProductionDateText(
-                                  task.targetDate,
-                                  task.targetDate
-                                )
-                              )}
-                            </span>
-                          `
-                          : ''
-                      }
-                    </span>
-
-                    <b style="white-space:nowrap">
-                      ${adminProductionWeightText(
-                        task.grams
-                      )}
-                    </b>
-
-                  </div>
-                `;
-              }).join('')
-            : `
-              <div
-                style="
-                  padding:7px 0;
-                  font-size:12px;
-                  color:var(--text3)
-                "
-              >
-                Nothing to prepare.
-              </div>
-            `
-        }
-
-
-        <!-- PREP WARNINGS -->
-        ${
-          prep.unsetItems.length
-            ? `
-              <details class="production-warning">
-
-                <summary>
-                  ⚙ ${prep.unsetItems.length}
-                  filling prep rules missing
-                </summary>
-
-                <div class="production-warning-details">
-                  ${adminEscape(
-                    prep.unsetItems.join(', ')
-                  )}
-                </div>
-
-              </details>
-            `
-            : ''
-        }
-
-      </div>
-
-    </div>
-  `;
+/* ORDERS TWO PRODUCTION DATES V1 */
+function adminOrdersProductionItemsForDay(day) {
+  const catalog = new Map((_catalog||[]).map(p=>[String(p?.id||''),p]));
+  const result=[];
+  (_orders||[]).forEach(order=>{
+    if(!['confirmed','done'].includes(String(order?.status||'')))return;
+    const delivery=String(order?.delivery?.date||'');
+    if(!adminDateOnly(delivery))return;
+    (order.items||[]).forEach(item=>{
+      if(!adminIsReportProductItem(item,order))return;
+      const frying=adminIsFriedProductionItem(item,catalog);
+      const target=frying?(adminFryingDateForDelivery(delivery)||delivery):delivery;
+      if(target===day)result.push(item);
+    });
+  });
+  return adminAggregateProductionItems(result);
 }
-
+function renderProductionDaySummary(date,el) {
+  const orders=(_orders||[]).filter(o=>['confirmed','done'].includes(String(o?.status||''))&&adminOrderMatchesDate(o,date,date));
+  if(!orders.length){
+    el.innerHTML='<div class="info-box"><b>Confirmed production · '+adminEscape(adminProductionDateText(date,date))+'</b><p>No confirmed orders.</p></div>';
+    return;
+  }
+  const catalog=new Map((_catalog||[]).map(p=>[String(p?.id||''),p]));
+  const groups=new Map();
+  orders.forEach(order=>{
+    const delivery=String(order?.delivery?.date||date);
+    (order.items||[]).forEach(item=>{
+      if(!adminIsReportProductItem(item,order))return;
+      const frying=adminIsFriedProductionItem(item,catalog);
+      const target=frying?(adminFryingDateForDelivery(delivery)||delivery):delivery;
+      if(!groups.has(target))groups.set(target,[]);
+      groups.get(target).push(item);
+    });
+  });
+  const dates=[...groups.keys()].sort();
+  const allUnits=adminProductionUnitsFromItems(adminProductionItemsFromOrders(orders));
+  function dayCard(day){
+    const items=adminAggregateProductionItems(groups.get(day));
+    const rows=adminProductionRowsFromItems(items);
+    const sum=key=>rows.reduce((n,r)=>n+Number(r[key]||0),0);
+    const units=sum('qty'),dough=sum('doughTotal'),filling=sum('fillingTotal');
+    const oven=rows.filter(r=>r.productionMode!=='fry').reduce((n,r)=>n+Number(r.doughTotal||0),0);
+    const fry=rows.filter(r=>r.productionMode==='fry').reduce((n,r)=>n+Number(r.doughTotal||0),0);
+    const config=adminProductionDayConfig(day)||{};
+    const mode=config.mode==='fry'?'Frying':config.mode==='mixed'?'Mixed':config.mode==='off'?'Closed':'Oven';
+    const cap=Number(config.capacity);
+    const occupied=adminProductionUnitsFromItems(adminOrdersProductionItemsForDay(day));
+    const capacity=Number.isFinite(cap)&&cap>0?occupied+' / '+cap:occupied+' units';
+    const free=Number.isFinite(cap)&&cap>0?(occupied<=cap?(cap-occupied)+' free':(occupied-cap)+' over'):'Capacity not set';
+    const dayObj=adminDateOnly(day);
+    const weekday=dayObj?dayObj.toLocaleDateString('en-GB',{weekday:'short'}):'';
+    const moved=day!==date;
+    /* ORDERS SHIFT NOTE V2 2026-11-30 */
+    if (moved) {
+      // This is a notice about this order, not a second daily production plan.
+      // Day-wide capacity and other orders belong to Planning for the target day.
+      const details=rows.map(r=>
+        adminEscape(r.label)+' · '+Number(r.qty||0)+' u'
+      ).join(' · ');
+      return '<div class="orders-shift-note">'+
+        '<div class="orders-shift-note-heading">↪ Shifted to '+
+        adminEscape(adminProductionDateText(day,day))+
+        ' · '+adminEscape(mode)+'</div>'+
+        '<div class="orders-shift-note-detail">'+details+'</div>'+
+        '</div>';
+    }
+    return `\
+<div class="info-box production-card orders-production-day">
+  <div class="production-card-header">
+    <div><div class="production-card-title">🥐 ${adminEscape(adminProductionDateText(day,day)+' · '+weekday+' · '+mode)}</div>
+      <div class="production-card-meta">${units} units ${moved?'· Moved from '+adminEscape(adminProductionDateText(date,date)):''}</div>
+    </div>
+    <div class="production-capacity-compact"><span>Day capacity</span><b>${adminEscape(capacity)}</b><span>${adminEscape(free)}</span></div>
+  </div>
+  <div class="production-section">
+    <div class="production-section-title">${moved?'Fried production · shifted':'Confirmed production'}</div>
+    <div class="production-mobile-kpis">
+      <div class="production-mobile-kpi"><b>${units}</b><span>units</span></div>
+      <div class="production-mobile-kpi"><b>${adminProductionWeightText(dough)||'0 g'}</b><span>total dough</span></div>
+      <div class="production-mobile-kpi"><b>${adminProductionWeightText(filling)||'0 g'}</b><span>total filling</span></div>
+    </div>
+    <div class="production-v5-dough-split">
+      <div><span>Masa brioche · Hornear</span><b>${adminProductionWeightText(oven)||'0 g'}</b></div>
+      <div><span>Masa de levadura · Freír</span><b>${adminProductionWeightText(fry)||'0 g'}</b></div>
+    </div>
+    <table class="production-v4-table"><thead><tr><th>Product</th><th>Units</th><th>Dough</th><th>Filling</th></tr></thead>
+      <tbody>${rows.map(r=>`\
+<tr><td>${adminEscape(r.label)}</td><td>${r.qty}</td><td>${adminProductionWeightText(r.doughTotal)}</td><td>${adminProductionWeightText(r.fillingTotal)}</td></tr>`).join('')}
+      <tr class="production-v4-total"><td>Total</td><td>${units}</td><td>${adminProductionWeightText(dough)}</td><td>${adminProductionWeightText(filling)}</td></tr></tbody>
+    </table>
+  </div>
+</div>`;
+  }
+  el.innerHTML='<div class="orders-production-split">'+
+    '<div class="orders-production-overview"><b>Orders for '+adminEscape(adminProductionDateText(date,date))+'</b><span>'+allUnits+' confirmed units · '+dates.length+' production days</span></div>'+
+    dates.map(dayCard).join('')+'</div>';
+}
 
 function renderProductionSummary(dateFrom, dateTo) {
   const el = document.getElementById('production-summary');
@@ -5046,7 +4969,7 @@ function renderProductionSummary(dateFrom, dateTo) {
   }
 
   const confirmedOrders = (_orders || []).filter(order =>
-    order?.status === 'confirmed' &&
+    ['confirmed','done'].includes(String(order?.status || '')) &&
     adminOrderMatchesDate(order, dateFrom, dateTo)
   );
 
