@@ -815,6 +815,49 @@
 }
 </style>
 
+<style>
+  /* LOOKIN CLIENT STABLE CHECKBOX VISUAL V3 */
+  label:has(> input[data-client-stable-product]) {
+    position: relative;
+    cursor: pointer;
+  }
+  label > input[data-client-stable-product] {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    min-width: 1px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    opacity: 0 !important;
+    appearance: none !important;
+    -webkit-appearance: none !important;
+    pointer-events: none !important;
+  }
+  label:has(> input[data-client-stable-product])::before {
+    content: '' !important;
+    display: inline-flex !important;
+    width: 18px !important;
+    height: 18px !important;
+    flex: 0 0 18px !important;
+    box-sizing: border-box !important;
+    border: 2px solid #84b18b !important;
+    background: #ffffff !important;
+    border-radius: 4px !important;
+    align-items: center;
+    justify-content: center;
+    color: #ffffff !important;
+    font: bold 14px/1 sans-serif !important;
+  }
+  label:has(> input[data-client-stable-product]:checked)::before {
+    content: '\2713' !important;
+    background: #2e6b3e !important;
+    border-color: #84b18b !important;
+  }
+  label:has(> input[data-client-stable-product]:focus-visible)::before {
+    outline: 2px solid #84b18b !important;
+    outline-offset: 3px;
+  }
+</style>
 </head>
 <body>
 
