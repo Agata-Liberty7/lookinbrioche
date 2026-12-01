@@ -138,7 +138,7 @@ export async function fbGetClients() {
 export async function fbSaveClient(client) {
   const { id, ...data } = client;
   if (id && typeof id === 'string' && id.length > 5) {
-    await setDoc(doc(db, 'clients', id), data, { merge: true });
+    await updateDoc(doc(db, 'clients', id), data);
     return id;
   } else {
     const ref = await addDoc(collection(db, 'clients'), data);
