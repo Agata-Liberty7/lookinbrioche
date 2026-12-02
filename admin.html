@@ -3977,6 +3977,19 @@ window.adminStockPreview = node => {
 };
 function adminRenderStock() {
   const el=document.getElementById('planning-stock-content');if(!el)return;
+  const expandedRows = new Set(
+    [...el.querySelectorAll('[data-stock-row][open]')]
+      .map(row => JSON.stringify([row.dataset.group, row.dataset.key]))
+  );
+
+  const scrollPositions = [];
+  for (let node = el; node; node = node.parentElement) {
+    scrollPositions.push([node, node.scrollTop, node.scrollLeft]);
+  }
+
+  const pageX = window.scrollX;
+  const pageY = window.scrollY;
+
   const stock=adminStockSnapshot(getSettings());
   const activeKeys=new Set((_catalog||[]).filter(p=>p.available!==false).map(p=>p.fillingKey));
   const fillings=adminStockFillings().filter(x=>activeKeys.has(x.key)||adminStockLots(stock.fillings?.[x.key]).some(l=>Number(l.grams)>0));
@@ -3998,6 +4011,19 @@ function adminRenderStock() {
       <div data-stock-form hidden class="stock-compact-form"><b data-stock-form-title></b><input type="hidden" data-action value="add"><div data-stock-fields><div class="stock-compact-fields"><label>Quantity, g<input data-grams type="number" min="0" step="1" placeholder="grams"></label></div><div data-date-fields><div class="stock-compact-fields"><label>Prepared / opened at<input data-prepared type="datetime-local" onchange="adminStockPreview(this)"></label></div><details data-override><summary>Override expiry date</summary><input data-expiry type="datetime-local" aria-label="Use by" onchange="adminStockPreview(this)"></details><small data-stock-preview></small></div></div><div class="stock-compact-actions"><button type="button" class="btn btn-sm btn-primary" onclick="adminSaveStockV2(this)">Save</button><button type="button" class="btn btn-sm btn-outline" onclick="this.closest('[data-stock-form]').hidden=true">Cancel</button></div></div></div></details>`;
   };
   el.innerHTML='<div class="info-box"><b>Dough</b>'+row('dough','brioche','Masa brioche')+row('dough','levadura','Masa de levadura')+'</div><div class="info-box" style="margin-top:8px"><b>Fillings</b>'+fillings.map(x=>row('fillings',x.key,x.label)).join('')+(missing.length?'<p style="font-size:12px">Unassigned fillings: '+missing.map(p=>adminEscape(p.internalName||p.name_es||p.name||p.id)).join(' · ')+'</p>':'')+'</div>';
+
+  el.querySelectorAll('[data-stock-row]').forEach(row => {
+    row.open = expandedRows.has(
+      JSON.stringify([row.dataset.group, row.dataset.key])
+    );
+  });
+
+  scrollPositions.forEach(([node, top, left]) => {
+    node.scrollTop = top;
+    node.scrollLeft = left;
+  });
+
+  window.scrollTo(pageX, pageY);
 }
 let adminStockSaving=false;
 window.adminSaveStockV2=async button=>{
