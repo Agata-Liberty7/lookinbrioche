@@ -860,6 +860,24 @@
     outline-offset: 3px;
   }
 </style>
+<style>
+.stock-compact-row{border-top:1px solid var(--border);padding:5px 0;font-size:13px}
+.stock-compact-row>summary{cursor:pointer;line-height:1.6}
+.stock-compact-summary{display:inline-flex;width:calc(100% - 22px);align-items:center;gap:8px;vertical-align:middle}
+.stock-compact-summary>b:first-child{flex:1;min-width:0}
+.stock-compact-summary>b:last-child{white-space:nowrap}
+.stock-compact-meta,.stock-compact-body small{font-size:11px;color:var(--text3)}
+.stock-compact-body{padding:5px 0 5px 16px}
+.stock-compact-line,.stock-compact-actions,.stock-compact-fields{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px}
+.stock-compact-line{justify-content:space-between;font-size:12px}
+.stock-compact-form{margin-top:8px;padding:8px;border:1px solid var(--border);border-radius:8px}
+.stock-compact-fields label{font-size:12px;flex:1;min-width:130px}
+.stock-compact-fields input{width:100%}
+.stock-compact-form [data-override]{margin:6px 0;font-size:12px}
+.stock-compact-form[hidden],.stock-compact-form [hidden]{display:none!important}
+body.stock-compact-active #tab-planning button[onclick^="shiftPlanningWeek("],body.stock-compact-active #tab-planning button[onclick*="setPlanningView("]{display:none!important}
+@media(max-width:600px){.stock-compact-summary{flex-wrap:wrap;gap:4px}.stock-compact-meta{order:3;flex-basis:100%}}
+</style>
 </head>
 <body>
 
@@ -997,34 +1015,7 @@
     </div>
 
     <div id="planning-stock-view" style="display:none">
-    <div class="planning-stock-bar">
-      <div>
-        <b>Dough stock now</b>
-        <div class="planning-stock-note">
-          Actual usable brioche dough remaining now
-        </div>
-      </div>
-
-      <div class="planning-stock-entry">
-        <input
-          id="planning-dough-stock"
-          type="number"
-          min="0"
-          step="10"
-          inputmode="decimal"
-          placeholder="g"
-        >
-        <span>g</span>
-
-        <button
-          type="button"
-          class="btn btn-sm btn-outline"
-          onclick="savePlanningDoughStock()"
-        >
-          Save
-        </button>
-      </div>
-    </div>
+      <div id="planning-stock-content" style="margin:0 16px 16px"></div>
     </div>
 
     <div id="planning-calendar-view" class="planning-week-scroll">
@@ -1422,6 +1413,20 @@
       </div>
     </div>
 
+    <div class="form-group">
+      <label>Filling (shared stock name)</label>
+      <input id="pm-filling-key" list="pm-filling-options" placeholder="e.g. Patata" maxlength="80">
+      <datalist id="pm-filling-options"></datalist>
+      <small>Use the same name for products sharing the same filling. Leave blank if not applicable or not configured.</small>
+    </div>
+    <div class="form-group">
+      <label>Filling shelf life</label>
+      <div style="display:flex;gap:8px">
+        <input id="pm-filling-life" type="number" min="1" step="1" placeholder="Not configured" style="flex:1;min-width:0">
+        <select id="pm-filling-life-unit" style="width:105px"><option value="h">Hours</option><option value="d">Days</option></select>
+      </div>
+      <small>Shared by all products with the same filling. Set once; conflicting values must be resolved.</small>
+    </div>
     <div class="form-group">
       <label>Filling prep</label>
 
@@ -3893,76 +3898,159 @@ function adminBuildDoughForecast(
 }
 
 
-window.savePlanningDoughStock =
-async () => {
-  const input =
-    document.getElementById(
-      'planning-dough-stock'
-    );
-
-  const value =
-    Number(input?.value);
-
-  if (
-    !Number.isFinite(value) ||
-    value < 0
-  ) {
-    showToast(
-      'Enter current dough stock in grams'
-    );
-    return;
+/* LOOKIN STOCK V1 */
+function adminStockFillingKey(value) {
+  const text=String(value||'').trim().normalize('NFC').toLowerCase().replace(/\s+/g,' ');
+  return text && text.length<=80 ? 'f_'+Array.from(text).map(c=>c.codePointAt(0).toString(16)).join('_') : '';
+}
+function adminStockFillings() {
+  const map=new Map();
+  (_catalog||[]).forEach(p=>{
+    const key=String(p.fillingKey||'');
+    if(!/^f_[0-9a-f_]+$/.test(key))return;
+    if(!map.has(key))map.set(key,{key,label:p.fillingLabel||key});
+  });
+  return [...map.values()].sort((a,b)=>a.label.localeCompare(b.label,'es'));
+}
+function adminStockSnapshot(settings) {
+  const stock=settings?.productionStock||{};
+  const dough={...(stock.dough||{})};
+  if(!Object.hasOwn(dough,'brioche')&&settings?.doughStockG!=null&&settings?.doughStockG!==''&&Number.isFinite(Number(settings.doughStockG))&&Number(settings.doughStockG)>=0){
+    dough.brioche={grams:Number(settings.doughStockG),updatedAt:settings.doughStockDate||null};
   }
-
-  const settings =
-    getSettings();
-
-  settings.doughStockG =
-    Math.round(value);
-
-  settings.doughStockDate =
-    adminDateOnlyKey(
-      new Date()
-    );
-
-  try {
-    await fbSaveSettings(
-      settings
-    );
-
-    window._settings =
-      Object.assign(
-        {},
-        window._settings || {},
-        settings
-      );
-
-    saveSettingsCache(
-      window._settings
-    );
-
-    renderWeeklyPlanning();
-
-    showToast(
-      'Dough stock saved ✓'
-    );
-  } catch (error) {
-    console.error(
-      'Dough stock save error:',
-      error
-    );
-
-    showToast(
-      'Error saving dough stock'
-    );
+  return {...stock,dough,fillings:{...(stock.fillings||{})}};
+}
+/* LOOKIN STOCK V2: independently expiring additions. */
+function adminStockLives(key,exclude) {
+  if(!key)return [];
+  return [...new Set((_catalog||[]).filter(p=>p.fillingKey===key&&String(p.id)!==String(exclude??'')).map(p=>Number(p.fillingShelfLifeHours)).filter(n=>Number.isSafeInteger(n)&&n>0))];
+}
+function adminStockLoadLife(key,own) {
+  const lives=adminStockLives(key);
+  const h=Number(own)>0?Number(own):lives.length===1?lives[0]:null;
+  document.getElementById('pm-filling-life-unit').value=h&&h%24!==0?'h':'d';
+  document.getElementById('pm-filling-life').value=h?(h%24===0?h/24:h):'';
+}
+function adminStockLots(item) {
+  if(Array.isArray(item?.lots))return item.lots.map(x=>({...x}));
+  if(item?.grams!=null&&Number(item.grams)>0)return [{grams:Number(item.grams),preparedAt:null,expiresAt:null}];
+  return [];
+}
+function adminStockTotals(item,at=Date.now()) {
+  const result={available:0,expired:0,unknown:0};
+  for(const lot of adminStockLots(item)){
+    const n=Number(lot.grams);if(!Number.isFinite(n)||n<=0)continue;
+    const end=lot.expiresAt?Date.parse(lot.expiresAt):NaN;
+    result[!Number.isFinite(end)?'unknown':end<=at?'expired':'available']+=n;
   }
+  return result;
+}
+function adminStockLocalTime(value) {
+  const d=new Date(value);if(!Number.isFinite(d.getTime()))return '';
+  return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
+}
+/* LOOKIN STOCK V2 compact view */
+window.adminStockOpenForm = (button, action, index) => {
+  const row=button.closest('[data-stock-row]');
+  const form=row.querySelector('[data-stock-form]');
+  form.hidden=false;
+  row.querySelector('[data-action]').value=action;
+  row.dataset.lotIndex=action==='adjust'?String(index):'';
+  row.dataset.lotExpected=action==='adjust'?button.dataset.lot:'';
+  row.querySelector('[data-date-fields]').hidden=action==='adjust';
+  row.querySelector('[data-stock-form-title]').textContent=action==='add'?'Add stock':action==='adjust'?'Adjust quantity':'Discard expired';
+  row.querySelector('[data-stock-fields]').hidden=action==='discard';
+  row.querySelector('[data-grams]').value=action==='adjust'?JSON.parse(button.dataset.lot).grams:'';
+  row.querySelector('[data-prepared]').value=adminStockLocalTime(Date.now());
+  row.querySelector('[data-expiry]').value='';
+  row.querySelector('[data-override]').open=row.dataset.hasLife!=='1';
+  row.querySelector('[data-stock-preview]').textContent='';
+  if(action!=='adjust') adminStockPreview(row);
 };
-
+window.adminStockPreview = node => {
+  const row=node.closest('[data-stock-row]')||node;
+  const start=Date.parse(row.querySelector('[data-prepared]').value);
+  const override=row.querySelector('[data-expiry]').value;
+  const hours=Number(row.dataset.life);
+  const expiry=override?Date.parse(override):hours>0?start+hours*3600000:NaN;
+  row.querySelector('[data-stock-preview]').textContent=Number.isFinite(expiry)?'Use by: '+new Date(expiry).toLocaleString('en-GB'):'Expiry not set';
+};
+function adminRenderStock() {
+  const el=document.getElementById('planning-stock-content');if(!el)return;
+  const stock=adminStockSnapshot(getSettings());
+  const activeKeys=new Set((_catalog||[]).filter(p=>p.available!==false).map(p=>p.fillingKey));
+  const fillings=adminStockFillings().filter(x=>activeKeys.has(x.key)||adminStockLots(stock.fillings?.[x.key]).some(l=>Number(l.grams)>0));
+  const missing=(_catalog||[]).filter(p=>p.available!==false&&!p.fillingKey&&(p.variants||[]).some(v=>Number(v.fillingWeightG)>0));
+  const now=Date.now();
+  const fmt=v=>v&&Number.isFinite(Date.parse(v))?new Date(v).toLocaleString('en-GB',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'}):'Unknown';
+  const left=v=>{const ms=Date.parse(v)-now;if(!Number.isFinite(ms))return 'Expiry unknown';if(ms<=0)return 'Expired';if(ms<3600000)return '< 1 h left';if(ms<86400000)return Math.floor(ms/3600000)+' h left';return Math.floor(ms/86400000)+' d '+Math.floor(ms%86400000/3600000)+' h left';};
+  const row=(group,key,label)=>{
+    const item=stock[group]?.[key]||{}, lots=adminStockLots(item), totals=adminStockTotals(item,now);
+    const lives=group==='fillings'?adminStockLives(key):[adminDoughShelfLifeHours(key)].filter(Boolean);
+    const life=lives.length===1?lives[0]:null;
+    const next=lots.filter(x=>Number(x.grams)>0&&Date.parse(x.expiresAt)>now).sort((a,b)=>Date.parse(a.expiresAt)-Date.parse(b.expiresAt))[0];
+    const status=item.grams==null&&!Array.isArray(item.lots)?'Not recorded':totals.available+' g';
+    const details=lots.map((x,index)=>`<div class="stock-compact-line"><span><b>${adminEscape(String(x.grams))} g</b> · Use by: ${adminEscape(fmt(x.expiresAt))}</span><small>${adminEscape(left(x.expiresAt))}</small><button type="button" class="btn btn-sm btn-outline" data-lot="${adminEscape(JSON.stringify(x))}" onclick="adminStockOpenForm(this,'adjust',${index})">Adjust</button></div>`).join('');
+    return `<details data-stock-row data-group="${group}" data-key="${adminEscape(key)}" data-life="${life||''}" data-has-life="${life?'1':'0'}" class="stock-compact-row">
+      <summary><span class="stock-compact-summary"><b>${adminEscape(label)}</b><span class="stock-compact-meta">${next?adminEscape(left(next.expiresAt)):''}${totals.unknown?' · '+totals.unknown+' g expiry unknown':''}${totals.expired?' · <span style="color:#e77b70">'+totals.expired+' g expired</span>':''}</span><b>${status}</b></span></summary>
+      <div class="stock-compact-body"><small>${life?life+' h shelf life':lives.length>1?'Conflicting shelf life':'Shelf life not configured'}</small>${details||'<div><small>No recorded additions</small></div>'}
+      <div class="stock-compact-actions"><button type="button" class="btn btn-sm btn-outline" onclick="adminStockOpenForm(this,'add')">+ Add stock</button>${totals.expired?'<button type="button" class="btn btn-sm btn-outline" onclick="adminStockOpenForm(this,\'discard\')">Discard expired</button>':''}</div>
+      <div data-stock-form hidden class="stock-compact-form"><b data-stock-form-title></b><input type="hidden" data-action value="add"><div data-stock-fields><div class="stock-compact-fields"><label>Quantity, g<input data-grams type="number" min="0" step="1" placeholder="grams"></label></div><div data-date-fields><div class="stock-compact-fields"><label>Prepared / opened at<input data-prepared type="datetime-local" onchange="adminStockPreview(this)"></label></div><details data-override><summary>Override expiry date</summary><input data-expiry type="datetime-local" aria-label="Use by" onchange="adminStockPreview(this)"></details><small data-stock-preview></small></div></div><div class="stock-compact-actions"><button type="button" class="btn btn-sm btn-primary" onclick="adminSaveStockV2(this)">Save</button><button type="button" class="btn btn-sm btn-outline" onclick="this.closest('[data-stock-form]').hidden=true">Cancel</button></div></div></div></details>`;
+  };
+  el.innerHTML='<div class="info-box"><b>Dough</b>'+row('dough','brioche','Masa brioche')+row('dough','levadura','Masa de levadura')+'</div><div class="info-box" style="margin-top:8px"><b>Fillings</b>'+fillings.map(x=>row('fillings',x.key,x.label)).join('')+(missing.length?'<p style="font-size:12px">Unassigned fillings: '+missing.map(p=>adminEscape(p.internalName||p.name_es||p.name||p.id)).join(' · ')+'</p>':'')+'</div>';
+}
+let adminStockSaving=false;
+window.adminSaveStockV2=async button=>{
+  if(adminStockSaving)return;
+  const row=button.closest('[data-stock-row]');if(!row)return;
+  const {group,key}=row.dataset, action=row.querySelector('[data-action]').value;
+  const raw=row.querySelector('[data-grams]').value.trim(), grams=Number(raw);
+  const start=Date.parse(row.querySelector('[data-prepared]').value), override=row.querySelector('[data-expiry]').value;
+  const lives=group==='fillings'?adminStockLives(key):[adminDoughShelfLifeHours(key)].filter(Boolean);
+  const expiry=override?Date.parse(override):lives.length===1?start+lives[0]*3600000:NaN;
+  if(action!=='discard'&&(!raw||!Number.isSafeInteger(grams)||grams<0||(action==='add'&&grams===0))){showToast('Enter valid whole grams');return;}
+  if(!['add','adjust','discard'].includes(action)){showToast('Invalid stock action');return;}
+  if(action==='add'&&grams>0&&(!Number.isFinite(start)||start>Date.now()||!Number.isFinite(expiry)||expiry<=start)){showToast('Enter valid preparation and expiry dates');return;}
+  const lotIndex=Number(row.dataset.lotIndex);
+  const lotExpected=row.dataset.lotExpected;
+  if(action==='adjust'&&(!lotExpected||!Number.isSafeInteger(lotIndex)||lotIndex<0)){showToast('Select an existing stock line');return;}
+  adminStockSaving=true;button.disabled=true;
+  try{
+    const remote=await fbGetSettings();if(!remote||typeof remote!=='object')throw new Error('Settings unavailable');
+    const stock=adminStockSnapshot(remote), local=adminStockSnapshot(getSettings());
+    const item=stock[group]?.[key]||{};
+    if(JSON.stringify(item)!==JSON.stringify(local[group]?.[key]||{}))throw new Error('Stock changed on another device. Reload before saving.');
+    let lots=adminStockLots(item);
+    if(action==='discard')lots=lots.filter(x=>!x.expiresAt||!Number.isFinite(Date.parse(x.expiresAt))||Date.parse(x.expiresAt)>Date.now());
+    else if(action==='adjust'){
+      if(!lots[lotIndex]||JSON.stringify(lots[lotIndex])!==lotExpected)throw new Error('Stock line changed. Reload before saving.');
+      if(grams===0)lots.splice(lotIndex,1);
+      else lots[lotIndex]={...lots[lotIndex],grams};
+    }else{
+      lots.push({grams,preparedAt:new Date(start).toISOString(),expiresAt:new Date(expiry).toISOString()});
+    }
+    const now=new Date().toISOString();
+    const entry={...item,lots,grams:lots.reduce((n,x)=>n+Number(x.grams||0),0),updatedAt:now};
+    stock[group][key]=entry;
+    const settings={...remote,productionStock:stock};
+    if(group==='dough'&&key==='brioche'){
+      settings.doughStockG=adminStockTotals(entry).available;settings.doughStockDate=adminDateOnlyKey(new Date());
+    }
+    await fbSaveSettings(settings);window._settings={...settings};saveSettingsCache(window._settings);
+    renderWeeklyPlanning();showToast('Stock saved');
+  }catch(e){console.error(e);showToast(e.message||'Error saving stock');}
+  finally{adminStockSaving=false;button.disabled=false;}
+};
 
 let _planningMode = 'production';
 
 window.setPlanningMode = mode => {
   if (!['production', 'prep', 'stock'].includes(mode)) return;
   _planningMode = mode;
+  document.body.classList.toggle('stock-compact-active',mode==='stock');
+  document.querySelectorAll('#tab-planning button').forEach(button=>{
+    if(['Next 7 days','This week'].includes(button.textContent.trim()))button.hidden=mode==='stock';
+  });
   renderWeeklyPlanning();
 };
 
@@ -4183,6 +4271,11 @@ function renderWeeklyPlanning() {
       new Date()
     );
 
+  if (_planningMode === 'stock') {
+    adminRenderStock();
+    return;
+  }
+
   const doughForecast =
     adminBuildDoughForecast(
       weekStart,
@@ -4197,32 +4290,6 @@ function renderWeeklyPlanning() {
           row
         ])
     );
-
-  const stockInput =
-    document.getElementById(
-      'planning-dough-stock'
-    );
-
-  if (
-    stockInput &&
-    document.activeElement !==
-      stockInput
-  ) {
-    const settings =
-      getSettings();
-
-    stockInput.value =
-      settings?.doughStockDate === today &&
-      Number.isFinite(
-        Number(
-          settings?.doughStockG
-        )
-      )
-        ? Number(
-            settings.doughStockG
-          )
-        : '';
-  }
 
   const cards = [];
 
@@ -7627,6 +7694,11 @@ let pmPhotoData=null;
 
 window.openProductModal = id => {
   pmPhotoData=null;
+  document.getElementById('pm-filling-options').innerHTML=adminStockFillings().map(x=>'<option value="'+adminEscape(x.label)+'"></option>').join('');
+  document.getElementById('pm-filling-key').value='';
+  document.getElementById('pm-filling-life').value='';
+  document.getElementById('pm-filling-life-unit').value='d';
+  document.getElementById('pm-filling-key').onchange=()=>adminStockLoadLife(adminStockFillingKey(document.getElementById('pm-filling-key').value));
 
   document.getElementById('pm-title').textContent =
     id ? 'Edit product' : 'Add product';
@@ -7642,6 +7714,8 @@ window.openProductModal = id => {
     const p=_catalog.find(x=>x.id===id);
     if(!p)return;
 
+    document.getElementById('pm-filling-key').value=p.fillingLabel||p.fillingKey||'';
+    adminStockLoadLife(p.fillingKey,p.fillingShelfLifeHours);
     document.getElementById('pm-internal-name').value=p.internalName||'';
     document.getElementById('pm-name-es').value=p.name_es||'';
     document.getElementById('pm-name-ru').value=p.name_ru||p.name||'';
@@ -7739,6 +7813,16 @@ window.saveProduct = async () => {
   if (!variants) return;
 
   const defaultVariant = variants[0];
+  const fillingLabel=document.getElementById('pm-filling-key').value.trim().replace(/\s+/g,' ');
+  const fillingKey=adminStockFillingKey(fillingLabel);
+  if(fillingLabel&&!fillingKey){showToast('Enter a valid filling name');return;}
+  const lifeRaw=document.getElementById('pm-filling-life').value.trim();
+  const lifeValue=Number(lifeRaw);
+  const fillingShelfLifeHours=lifeRaw?lifeValue*(document.getElementById('pm-filling-life-unit').value==='d'?24:1):null;
+  if(lifeRaw&&(!fillingKey||!Number.isSafeInteger(lifeValue)||lifeValue<=0||!Number.isSafeInteger(fillingShelfLifeHours)||fillingShelfLifeHours>876000)){showToast('Enter a valid filling shelf life');return;}
+  const editStockId=document.getElementById('pm-id').value;
+  const otherLives=adminStockLives(fillingKey,editStockId);
+  if(otherLives.length&&(otherLives.length!==1||fillingShelfLifeHours!==otherLives[0])){showToast('Use the shelf life already configured for this filling');return;}
 
   const description_es=
     document.getElementById('pm-desc-es').value.trim();
@@ -7781,6 +7865,9 @@ window.saveProduct = async () => {
       document.getElementById('pm-dough-prep-mode').value||
       'previous_workday',
 
+    fillingKey,
+    fillingLabel,
+    fillingShelfLifeHours,
     fillingPrepMode:
       document.getElementById('pm-filling-prep-mode').value||
       'unset',
@@ -9182,6 +9269,26 @@ const ADMIN_DEFAULT_PRODUCTION_WEEK = {
   sun: { mode: 'off',  capacity: null, temporary: false }
 };
 
+/* LOOKIN DOUGH SHELF LIFE */
+function adminDoughShelfLifeHours(key, settings=getSettings()) {
+  const defaults={brioche:72,levadura:36};
+  if(!Object.prototype.hasOwnProperty.call(defaults,key))return null;
+  const value=Number(settings?.doughShelfLifeHours?.[key]);
+  return Number.isSafeInteger(value)&&value>0&&value<=876000?value:defaults[key];
+}
+function adminRenderDoughShelfLifeSettings(settings) {
+  const anchor=document.getElementById('production-week-editor');
+  if(!anchor)throw new Error('Production week editor missing');
+  if(!document.getElementById('dough-shelf-life-settings')) {
+    anchor.insertAdjacentHTML('afterend', `<div id="dough-shelf-life-settings" class="info-box" style="margin-top:12px">
+      <b>Dough shelf life (hours)</b>
+      <div class="form-grid" style="margin-top:8px">
+        <div class="form-group"><label for="s-dough-life-brioche">Masa brioche</label><input id="s-dough-life-brioche" type="number" min="1" max="876000" step="1"></div>
+        <div class="form-group"><label for="s-dough-life-levadura">Masa de levadura</label><input id="s-dough-life-levadura" type="number" min="1" max="876000" step="1"></div>
+      </div><small>Applies to new stock additions only.</small></div>`);
+  }
+  for(const key of ['brioche','levadura']) document.getElementById('s-dough-life-'+key).value=adminDoughShelfLifeHours(key,settings);
+}
 function adminProductionWeekSettings() {
   const saved = getSettings()?.productionWeek || {};
   const result = {};
@@ -9329,6 +9436,7 @@ function loadSettingsForm(){
   document.getElementById('s-business-hours').value=s.businessHours||'';
   document.getElementById('s-default-delivery-fee').value=s.defaultDeliveryFee??'';
   renderProductionWeekEditor();
+  adminRenderDoughShelfLifeSettings(s);
   document.getElementById('s-adminpass').value='';
   renderProductCategoryEditor(
     getProductCategories({ includeUnavailable: true })
@@ -9372,7 +9480,15 @@ window.saveSettingsForm = async () => {
   const categories = readProductCategoryEditor();
   if (!categories) return;
 
-  const s=getSettings();
+  const doughShelfLifeHours={};
+  for(const key of ['brioche','levadura']) {
+    const input=document.getElementById('s-dough-life-'+key);
+    const value=Number(input?.value);
+    if(!input?.value.trim()||!Number.isSafeInteger(value)||value<1||value>876000){showToast('Enter valid dough shelf life in whole hours');return;}
+    doughShelfLifeHours[key]=value;
+  }
+  const s={...getSettings()};
+  s.doughShelfLifeHours=doughShelfLifeHours;
   s.productCategories=categories;
   s.shopName=document.getElementById('s-name').value.trim()||'Panadería';
   s.shopTagline=document.getElementById('s-tagline').value.trim();
