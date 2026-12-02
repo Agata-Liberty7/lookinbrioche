@@ -5236,10 +5236,11 @@ window.cancelInvoiceByNumber = async function() {
     return;
   }
 
-  const total = matchingOrders.reduce(
-    (sum, order) =>
-      sum + Number(order?.invoiceTotal ?? order?.total ?? 0),
-    0
+  const total = Number(
+    matchingOrders[0]?.invoiceTotal ??
+    matchingOrders.reduce(
+      (sum, order) => sum + Number(order.total || 0), 0
+    )
   );
 
   const ok = confirm(
@@ -5271,6 +5272,14 @@ window.cancelInvoiceByNumber = async function() {
     _orders = await fbGetOrders();
 
     _reuseInvoiceSequence = reuseInvoiceSequence;
+    _invoicePreviewDraft = null;
+
+    localStorage.setItem('lookinInvoiceRedo', JSON.stringify({
+      sequence: reuseInvoiceSequence,
+      clientId: String(matchingOrders[0]?.customer?.userId || ''),
+      from: matchingOrders[0]?.invoicePeriodFrom || '',
+      to: matchingOrders[0]?.invoicePeriodTo || ''
+    }));
 
     if (typeof renderStatsTableOnly === 'function') {
       renderStatsTableOnly();
@@ -8661,7 +8670,20 @@ window.previewClientInvoice = () => {
     invoiceDataSheet: invoiceClient?.invoiceDataSheet || 'num_fech',
     invoicePrefix: invoiceClient?.invoicePrefix || '',
     invoiceFolderUrl: invoiceClient?.invoiceFolderUrl || '',
-    reuseInvoiceSequence: _reuseInvoiceSequence,
+    reuseInvoiceSequence: (() => {
+      try {
+        const redo = JSON.parse(
+          localStorage.getItem('lookinInvoiceRedo') || 'null'
+        );
+        return redo &&
+          redo.clientId === String(clientId) &&
+          redo.from === from &&
+          redo.to === to
+          ? redo.sequence : null;
+      } catch {
+        return null;
+      }
+    })(),
     periodFrom: from,
     periodTo: to,
     total: separateDelivery ? productsTotal : grandTotal,
@@ -8767,8 +8789,6 @@ window.fillTestInvoice = async () => {
     const invoiceCreatedAt = new Date().toISOString();
     const invoiceDate = adminLocalDateISO(new Date());
 
-    _reuseInvoiceSequence = null;
-
     const invoicePatch = {
       invoiceNumber: data.invoiceNumber,
       invoiceDate,
@@ -8804,6 +8824,11 @@ window.fillTestInvoice = async () => {
       );
 
       return;
+    }
+
+    if (draft.reuseInvoiceSequence) {
+      localStorage.removeItem('lookinInvoiceRedo');
+      _reuseInvoiceSequence = null;
     }
 
     _invoicePreviewDraft = null;
