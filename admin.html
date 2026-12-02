@@ -2802,44 +2802,25 @@ function adminFryingDateForDelivery(deliveryDate) {
 }
 
 function adminProductionOrderItemsForDate(date) {
-  const catalogById = new Map(
-    (_catalog || []).map(product => [String(product?.id || ''), product])
-  );
-  const orders = [];
-  const shifted = [];
-  const unresolved = [];
+  const catalogById = new Map((_catalog || []).map(p => [String(p?.id || ''), p]));
+  const orders = [], shifted = [], unresolved = [];
   (_orders || []).forEach(order => {
     if (!['confirmed', 'done'].includes(String(order?.status || ''))) return;
     const deliveryDate = String(order?.delivery?.date || '');
     if (!adminDateOnly(deliveryDate)) return;
-    // Existing date matcher may implement delivery data fallbacks;
-    // original delivery date remains unchanged in the actual order.
-    const onDeliveryDay = adminOrderMatchesDate(order, date, date);
-    // Only the delivery date and future production dates are relevant.
-    const dateWithinWindow =
-      date >= deliveryDate &&
-      date <= adminAddDateDays(deliveryDate, 35);
-    if (!onDeliveryDay && !dateWithinWindow) return;
-    const targetFryDate = adminFryingDateForDelivery(deliveryDate);
     const selected = (order.items || []).filter(item => {
       if (!adminIsReportProductItem(item, order)) return false;
-      if (!adminIsFriedProductionItem(item, catalogById)) {
-        return onDeliveryDay;
+      const target = adminDispatchItemDate(order, item, catalogById);
+      if (!item.manualDispatchDate && adminIsFriedProductionItem(item, catalogById) &&
+          target === deliveryDate && date === deliveryDate && !adminIsFryingProductionDate(deliveryDate)) {
+        unresolved.push(String(item?.name || item?.sku || 'Fried item'));
       }
-      if (!targetFryDate) {
-        if (onDeliveryDay) {
-          unresolved.push(String(item?.name || item?.sku || 'Fried item'));
-        }
-        return onDeliveryDay;
-      }
-      if (targetFryDate === date && deliveryDate !== date) {
-        shifted.push(deliveryDate);
-      }
-      return targetFryDate === date;
+      if (target === date && deliveryDate !== date && adminIsFriedProductionItem(item, catalogById)) shifted.push(deliveryDate);
+      return target === date;
     });
-    if (selected.length) orders.push({ ...order, items: selected });
+    if (selected.length) orders.push({...order, items: selected});
   });
-  return { orders, shifted, unresolved };
+  return {orders, shifted, unresolved};
 }
 
 function adminBuildProductionDayPlan(date) {
@@ -4894,315 +4875,232 @@ function adminOrdersProductionItemsForDay(day) {
     if(!adminDateOnly(delivery))return;
     (order.items||[]).forEach(item=>{
       if(!adminIsReportProductItem(item,order))return;
-      const frying=adminIsFriedProductionItem(item,catalog);
-      const target=frying?(adminFryingDateForDelivery(delivery)||delivery):delivery;
+      const target=adminDispatchItemDate(order,item,catalog);
       if(target===day)result.push(item);
     });
   });
   return adminAggregateProductionItems(result);
 }
-function renderProductionDaySummary(date,el) {
-  const orders=(_orders||[]).filter(o=>['confirmed','done'].includes(String(o?.status||''))&&adminOrderMatchesDate(o,date,date));
-  if(!orders.length){
-    el.innerHTML='<div class="info-box"><b>Confirmed production · '+adminEscape(adminProductionDateText(date,date))+'</b><p>No confirmed orders.</p></div>';
+/* LOOKIN DISPATCH V2: effective dispatch dates and delivery-fee choice */
+function adminValidManualDispatchDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const d = new Date(value + 'T00:00:00Z');
+  return Number.isFinite(d.getTime()) && d.toISOString().slice(0,10) === value;
+}
+
+function adminOrderInvoiceLocked(order) {
+  return !!(order.invoiceNumber || order.invoiceId || order.invoicedAt || order.invoiceCreatedAt);
+}
+
+function adminCanEditDispatch(order) {
+  return ['new','confirmed'].includes(order.status) && !adminOrderInvoiceLocked(order);
+}
+function adminCanEditFee(order) {
+  return ['new','confirmed','done'].includes(order.status) && !adminOrderInvoiceLocked(order);
+}
+function adminInlineDispatch(order,item,index,catalog) {
+  if (!adminIsReportProductItem(item,order)) return '';
+  const id=adminEscape(order.id);
+  const effective=adminDispatchItemDate(order,item,catalog);
+  const manual=item.manualDispatchDate || '';
+  if (!adminCanEditDispatch(order)) return `<small>Dispatch: ${adminEscape(effective)}</small>`;
+  return `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px">
+    <span>Dispatch</span><input type="date" id="admin-shift-${id}-${index}" value="${adminEscape(effective)}" data-manual="${manual?'1':'0'}" style="width:140px" onchange="this.dataset.manual='1'">
+    <button type="button" class="btn btn-outline btn-sm" onclick="adminResetInlineDispatch('${id}',${index})">Auto</button>
+  </div>`;
+}
+window.adminResetInlineDispatch = (id,index) => {
+  const order=adminGetOrderForAction(id), input=document.getElementById('admin-shift-'+id+'-'+index);
+  if (!order || !input || !adminCanEditDispatch(order)) return;
+  const date=document.getElementById('admin-delivery-date-'+id)?.value || order.delivery?.date;
+  const catalog=new Map((_catalog||[]).map(p=>[String(p?.id||''),p]));
+  input.dataset.manual='0';
+  input.value=adminDispatchItemDate({...order,delivery:{...order.delivery,date}}, {...order.items[index],manualDispatchDate:null},catalog);
+};
+window.adminRefreshAutoDispatch = id => {
+  const order=adminGetOrderForAction(id);
+  if (!order) return;
+  (order.items||[]).forEach((item,index)=>{
+    const input=document.getElementById('admin-shift-'+id+'-'+index);
+    if(input?.dataset.manual==='0') adminResetInlineDispatch(id,index);
+  });
+};
+window.adminPreviewDeliveryTotal = id => {
+  const order=adminGetOrderForAction(id), input=document.getElementById('admin-fee-'+id);
+  const total=document.getElementById('admin-order-total-'+id);
+  if(!order||!input||!total) return;
+  const fee=Number(input.value);
+  if(input.value.trim() && Number.isFinite(fee) && fee>=0) total.textContent=formatPrice(adminOrderProductsTotal(order)+fee);
+};
+function adminDispatchFieldsDirty(order) {
+  const id=order.id;
+  const fee=document.getElementById('admin-fee-'+id);
+  const date=document.getElementById('admin-delivery-date-'+id);
+  const time=document.getElementById('admin-delivery-time-'+id);
+  if(fee && !fee.disabled && (!fee.value.trim() || Number(fee.value)!==adminOrderDeliveryFee(order))) return true;
+  if(date && !date.disabled && date.value!==String(order.delivery?.date||'')) return true;
+  if(time && !time.disabled && time.value.trim()!==String(order.delivery?.time||'').trim()) return true;
+  return (order.items||[]).some((item,index)=>{
+    const input=document.getElementById('admin-shift-'+id+'-'+index);
+    return input && (input.dataset.manual==='1'?input.value:'')!==(item.manualDispatchDate||'');
+  });
+}
+const adminDispatchSaveInProgress = new Set();
+window.adminSaveDispatchDetails = async id => {
+  if(adminDispatchSaveInProgress.has(id)) return;
+  const order=adminGetOrderForAction(id);
+  if(!order || !adminCanEditFee(order)) {showToast('Order is locked');return;}
+  const input=document.getElementById('admin-fee-'+id);
+  const raw=input?.value.trim()||'', fee=Number(raw);
+  if(!raw||!Number.isFinite(fee)||fee<0||!Number.isSafeInteger(Math.round(fee*100))||Math.abs(fee*100-Math.round(fee*100))>0.000001){showToast('Enter a valid delivery fee');return;}
+  const canShift=adminCanEditDispatch(order);
+  const date=canShift?document.getElementById('admin-delivery-date-'+id)?.value:order.delivery?.date;
+  const time=canShift?(document.getElementById('admin-delivery-time-'+id)?.value||'').trim():order.delivery?.time;
+  if(canShift&&!adminValidManualDispatchDate(date)){showToast('Delivery date required');return;}
+  const catalog=new Map((_catalog||[]).map(p=>[String(p?.id||''),p]));
+  let items, changed=false, qtyChanged=false;
+  try {
+    items=(order.items||[]).map((item,index)=>{
+      let next=item;
+      if(order.status==='new') {
+        const qtyInput=document.getElementById('admin-confirmedqty-'+id+'-'+index);
+        if(qtyInput){
+          const qty=Number(qtyInput.value);
+          if(!qtyInput.value.trim()||!Number.isInteger(qty)||qty<0) throw new Error('Invalid quantity');
+          if(qty!==Number(item.qty??0)){
+            const originalQty=Number(item.originalQty??item.qty??0);
+            next={...next,qty,originalQty,adminQtyOverride:qty!==originalQty}; qtyChanged=true;
+          }
+        }
+      }
+      const shift=document.getElementById('admin-shift-'+id+'-'+index);
+      if(!canShift||!shift) return next;
+      const target=shift.dataset.manual==='1'?shift.value:'';
+      if(shift.dataset.manual==='1'&&!adminValidManualDispatchDate(target)) throw new Error('Invalid dispatch date');
+      if(target===(item.manualDispatchDate||'')) return next;
+      if(target){
+        const mode=adminProductionDayConfig(target)?.mode;
+        const fry=adminIsFriedProductionItem(item,catalog);
+        if(mode!=='mixed'&&mode!==(fry?'fry':'oven')) throw new Error('Selected date is not a suitable production day: '+target);
+      }
+      changed=true; return {...next,manualDispatchDate:target||null};
+    });
+    if(qtyChanged){items=items.filter(item=>Number(item.qty)>0);if(!items.length)throw new Error('Order cannot be empty');}
+  }catch(e){showToast(e.message);return;}
+  const feeChanged=fee!==adminOrderDeliveryFee(order);
+  const deliveryChanged=canShift&&(date!==String(order.delivery?.date||'')||time!==String(order.delivery?.time||'').trim());
+  if(!changed&&!qtyChanged&&!feeChanged&&!deliveryChanged){showToast('No changes');return;}
+  if((feeChanged||qtyChanged)&&(Number(order.totalPaid||0)>0||Number(order.paidAmount||0)>0)&&!confirm('Payment recorded. Adjust payment/refund separately. Continue?'))return;
+  const patch={};
+  if(changed||qtyChanged)patch.items=items;
+  if(feeChanged||deliveryChanged)patch.delivery={...(order.delivery||{}),...(canShift?{date,time}:{}),fee};
+  if(feeChanged||qtyChanged){
+    const subtotal=qtyChanged?adminConfirmedOrderTotals(order,items).subtotal:adminOrderProductsTotal(order);
+    if(!Number.isFinite(subtotal)){showToast('Invalid order subtotal');return;}
+    patch.subtotal=subtotal;patch.deliveryFee=fee;patch.total=Math.round((subtotal+fee)*100)/100;
+  }
+  if(order.status==='confirmed'){patch.confirmationStatus='pending';patch.confirmationSentAt='';}
+  adminDispatchSaveInProgress.add(id);
+  try{await fbUpdateOrder(id,patch);Object.assign(order,patch);window._adminOpenOrderId=id;showToast('Changes saved');await renderOrders();}
+  catch(e){console.error(e);showToast('Error saving changes');}
+  finally{adminDispatchSaveInProgress.delete(id);}
+};
+
+function adminDispatchItemDate(order, item, catalog) {
+  const original = String(order?.delivery?.date || '');
+  if (!adminDateOnly(original)) return original;
+  if (adminValidManualDispatchDate(item?.manualDispatchDate)) return item.manualDispatchDate;
+  if (!adminIsFriedProductionItem(item, catalog)) return original;
+  return adminFryingDateForDelivery(original) || original;
+}
+function adminDispatchItemsInRange(order, from, to, catalog) {
+  return (order?.items || []).filter(item => {
+    if (!adminIsReportProductItem(item,order)) return false;
+    const day = adminDispatchItemDate(order,item,catalog);
+    return !!day && (!from || day >= from) && (!to || day <= to);
+  });
+}
+function adminDispatchOrderVisibleInRange(order, from, to, catalog) {
+  if (!from && !to) return true;
+  if (['confirmed','done'].includes(String(order?.status || ''))) {
+    return adminDispatchItemsInRange(order,from,to,catalog).length > 0;
+  }
+  return adminOrderMatchesDate(order,from,to);
+}
+function renderProductionDaySummary(date,el) { renderProductionSummary(date,date); }
+function renderProductionSummary(dateFrom,dateTo) {
+  const el=document.getElementById('production-summary');
+  if(!el)return;
+  if(!dateFrom&&!dateTo){
+    el.innerHTML='<div class="info-box"><b>🚚 Dispatch</b><p>Select a delivery date or period.</p></div>';
     return;
   }
   const catalog=new Map((_catalog||[]).map(p=>[String(p?.id||''),p]));
-  const groups=new Map();
-  orders.forEach(order=>{
-    const delivery=String(order?.delivery?.date||date);
+  const relevant=(_orders||[]).filter(o=>['confirmed','done'].includes(String(o?.status||'')))
+    .map(order=>({order,items:adminDispatchItemsInRange(order,dateFrom,dateTo,catalog)}))
+    .filter(x=>x.items.length);
+  const items=adminAggregateProductionItems(relevant.flatMap(x=>x.items));
+  const rows=adminProductionRowsFromItems(items);
+  const sum=k=>rows.reduce((n,r)=>n+Number(r[k]||0),0);
+  const units=sum('qty'),dough=sum('doughTotal'),filling=sum('fillingTotal');
+  const brioche=rows.filter(r=>r.productionMode!=='fry').reduce((n,r)=>n+Number(r.doughTotal||0),0);
+  const yeast=rows.filter(r=>r.productionMode==='fry').reduce((n,r)=>n+Number(r.doughTotal||0),0);
+  const period=adminEscape(adminProductionDateText(dateFrom,dateTo));
+  /* LOOKIN DISPATCH SHIFTED LABELS V4: both ends of a move */
+  const inRange=day=>!!day&&(!dateFrom||day>=dateFrom)&&(!dateTo||day<=dateTo);
+  const incoming=[];
+  (_orders||[]).filter(order=>['confirmed','done'].includes(String(order?.status||''))).forEach(order=>{
+    const original=String(order?.delivery?.date||'');
+    if(!adminDateOnly(original))return;
     (order.items||[]).forEach(item=>{
       if(!adminIsReportProductItem(item,order))return;
-      const frying=adminIsFriedProductionItem(item,catalog);
-      const target=frying?(adminFryingDateForDelivery(delivery)||delivery):delivery;
-      if(!groups.has(target))groups.set(target,[]);
-      groups.get(target).push(item);
+      const target=adminDispatchItemDate(order,item,catalog);
+      if(!target||target===original)return;
+      if(!inRange(original)&&!inRange(target))return;
+      incoming.push({order,item,from:original,to:target});
     });
   });
-  const dates=[...groups.keys()].sort();
-  const allUnits=adminProductionUnitsFromItems(adminProductionItemsFromOrders(orders));
-  function dayCard(day){
-    const items=adminAggregateProductionItems(groups.get(day));
-    const rows=adminProductionRowsFromItems(items);
-    const sum=key=>rows.reduce((n,r)=>n+Number(r[key]||0),0);
-    const units=sum('qty'),dough=sum('doughTotal'),filling=sum('fillingTotal');
-    const oven=rows.filter(r=>r.productionMode!=='fry').reduce((n,r)=>n+Number(r.doughTotal||0),0);
-    const fry=rows.filter(r=>r.productionMode==='fry').reduce((n,r)=>n+Number(r.doughTotal||0),0);
-    const config=adminProductionDayConfig(day)||{};
-    const mode=config.mode==='fry'?'Frying':config.mode==='mixed'?'Mixed':config.mode==='off'?'Closed':'Oven';
-    const cap=Number(config.capacity);
-    const occupied=adminProductionUnitsFromItems(adminOrdersProductionItemsForDay(day));
-    const capacity=Number.isFinite(cap)&&cap>0?occupied+' / '+cap:occupied+' units';
-    const free=Number.isFinite(cap)&&cap>0?(occupied<=cap?(cap-occupied)+' free':(occupied-cap)+' over'):'Capacity not set';
-    const dayObj=adminDateOnly(day);
-    const weekday=dayObj?dayObj.toLocaleDateString('en-GB',{weekday:'short'}):'';
-    const moved=day!==date;
-    /* ORDERS SHIFT NOTE V2 2026-11-30 */
-    if (moved) {
-      // This is a notice about this order, not a second daily production plan.
-      // Day-wide capacity and other orders belong to Planning for the target day.
-      const details=rows.map(r=>
-        adminEscape(r.label)+' · '+Number(r.qty||0)+' u'
-      ).join(' · ');
-      return '<div class="orders-shift-note">'+
-        '<div class="orders-shift-note-heading">↪ Shifted to '+
-        adminEscape(adminProductionDateText(day,day))+
-        ' · '+adminEscape(mode)+'</div>'+
-        '<div class="orders-shift-note-detail">'+details+'</div>'+
-        '</div>';
-    }
-    return `\
-<div class="info-box production-card orders-production-day">
-  <div class="production-card-header">
-    <div><div class="production-card-title">🥐 ${adminEscape(adminProductionDateText(day,day)+' · '+weekday+' · '+mode)}</div>
-      <div class="production-card-meta">${units} units ${moved?'· Moved from '+adminEscape(adminProductionDateText(date,date)):''}</div>
-    </div>
-    <div class="production-capacity-compact"><span>Day capacity</span><b>${adminEscape(capacity)}</b><span>${adminEscape(free)}</span></div>
-  </div>
-  <div class="production-section">
-    <div class="production-section-title">${moved?'Fried production · shifted':'Confirmed production'}</div>
-    <div class="production-mobile-kpis">
-      <div class="production-mobile-kpi"><b>${units}</b><span>units</span></div>
-      <div class="production-mobile-kpi"><b>${adminProductionWeightText(dough)||'0 g'}</b><span>total dough</span></div>
-      <div class="production-mobile-kpi"><b>${adminProductionWeightText(filling)||'0 g'}</b><span>total filling</span></div>
-    </div>
-    <div class="production-v5-dough-split">
-      <div><span>Masa brioche · Hornear</span><b>${adminProductionWeightText(oven)||'0 g'}</b></div>
-      <div><span>Masa de levadura · Freír</span><b>${adminProductionWeightText(fry)||'0 g'}</b></div>
-    </div>
-    <table class="production-v4-table"><thead><tr><th>Product</th><th>Units</th><th>Dough</th><th>Filling</th></tr></thead>
-      <tbody>${rows.map(r=>`\
-<tr><td>${adminEscape(r.label)}</td><td>${r.qty}</td><td>${adminProductionWeightText(r.doughTotal)}</td><td>${adminProductionWeightText(r.fillingTotal)}</td></tr>`).join('')}
-      <tr class="production-v4-total"><td>Total</td><td>${units}</td><td>${adminProductionWeightText(dough)}</td><td>${adminProductionWeightText(filling)}</td></tr></tbody>
-    </table>
-  </div>
-</div>`;
-  }
-  el.innerHTML='<div class="orders-production-split">'+
-    '<div class="orders-production-overview"><b>Orders for '+adminEscape(adminProductionDateText(date,date))+'</b><span>'+allUnits+' confirmed units · '+dates.length+' production days</span></div>'+
-    dates.map(dayCard).join('')+'</div>';
-}
-
-function renderProductionSummary(dateFrom, dateTo) {
-  const el = document.getElementById('production-summary');
-  if (!el) return;
-
-  if (!dateFrom && !dateTo) {
-    el.innerHTML = `
-      <div class="info-box" style="margin:0">
-        <div style="font-weight:800">🥐 Producción</div>
-        <div style="font-size:12px;color:var(--text3);margin-top:3px">
-          Selecciona una fecha o periodo para ver el plan de producción.
-        </div>
-      </div>
-    `;
-    return;
-  }
-
-  if (
-    dateFrom &&
-    dateTo &&
-    dateFrom === dateTo
-  ) {
-    renderProductionDaySummary(
-      dateFrom,
-      el
-    );
-    return;
-  }
-
-  const confirmedOrders = (_orders || []).filter(order =>
-    ['confirmed','done'].includes(String(order?.status || '')) &&
-    adminOrderMatchesDate(order, dateFrom, dateTo)
-  );
-
-  const catalogById = new Map(
-    (_catalog || []).map(product => [
-      String(product?.id || ''),
-      product
-    ])
-  );
-
-  const totals = new Map();
-
-  confirmedOrders.forEach(order => {
-    (order.items || []).forEach(item => {
-      if (!adminIsReportProductItem(item, order)) return;
-
-      const productId = String(
-        item?.id ||
-        item?.productId ||
-        ''
-      ).trim();
-
-      const variantKey = String(
-        item?.variantKey ||
-        'standard'
-      ).trim();
-
-      const key =
-        `${productId}::${variantKey}`;
-
-      const label =
-        adminProductionProductLabel(
-          item,
-          catalogById
-        );
-
-      const qty = Number(item?.qty || 0);
-
-      if (!label || !Number.isFinite(qty) || qty <= 0) {
-        return;
-      }
-
-      const fillingPerPiece =
-        adminProductionFillingPerPiece(
-          item,
-          catalogById
-        );
-
-      const doughPerPiece =
-        adminProductionDoughPerPiece(
-          item,
-          catalogById
-        );
-
-      const current = totals.get(key) || {
-        label,
-        qty: 0,
-        fillingPerPiece,
-        doughPerPiece,
-        fillingTotal: 0,
-        doughTotal: 0
-      };
-
-      current.qty += qty;
-
-      if (
-        Number.isFinite(fillingPerPiece) &&
-        fillingPerPiece > 0
-      ) {
-        current.fillingPerPiece = fillingPerPiece;
-        current.fillingTotal +=
-          fillingPerPiece * qty;
-      }
-
-      if (
-        Number.isFinite(doughPerPiece) &&
-        doughPerPiece > 0
-      ) {
-        current.doughPerPiece = doughPerPiece;
-        current.doughTotal +=
-          doughPerPiece * qty;
-      }
-
-      totals.set(key, current);
-    });
+  const shortDate=day=>{
+    const match=String(day||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    return match?match[3]+'/'+match[2]:String(day||'');
+  };
+  const shiftGroups=new Map();
+  incoming.forEach(entry=>{
+    const key=entry.from+'|'+entry.to;
+    if(!shiftGroups.has(key))shiftGroups.set(key,[]);
+    shiftGroups.get(key).push(entry);
   });
-
-  const rows = [...totals.values()]
-    .sort((a, b) =>
-      a.label.localeCompare(b.label, 'es')
-    );
-
-  const totalUnits = rows.reduce(
-    (sum, row) => sum + row.qty,
-    0
-  );
-
-  const totalFilling = rows.reduce(
-    (sum, row) =>
-      sum + Number(row.fillingTotal || 0),
-    0
-  );
-
-  const totalDough = rows.reduce(
-    (sum, row) =>
-      sum + Number(row.doughTotal || 0),
-    0
-  );
-
-  const period =
-    adminProductionDateText(
-      dateFrom,
-      dateTo
-    );
-
-  if (!confirmedOrders.length) {
-    el.innerHTML = `
-      <div class="info-box" style="margin:0">
-        <div style="font-weight:800">
-          🥐 Producción · ${adminEscape(period)}
-        </div>
-        <div style="font-size:13px;color:var(--text3);margin-top:5px">
-          No hay pedidos confirmados.
-        </div>
-      </div>
-    `;
-    return;
-  }
-
-  el.innerHTML = `
-    <div class="info-box" style="margin:0">
-      <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap">
-        <div>
-          <div style="font-weight:900;font-size:15px">
-            🥐 Producción · ${adminEscape(period)}
-          </div>
-          <div style="font-size:12px;color:var(--text3);margin-top:3px">
-            ${confirmedOrders.length} pedidos confirmados · ${totalUnits} uds
-            ${totalDough > 0 ? ` · ${adminProductionWeightText(totalDough)} masa` : ''}
-            ${totalFilling > 0 ? ` · ${adminProductionWeightText(totalFilling)} relleno` : ''}
-          </div>
-        </div>
-      </div>
-
-      <div style="margin-top:10px">
-        ${rows.map(row => `
-          <div style="display:flex;justify-content:space-between;gap:16px;padding:7px 0;border-top:1px solid var(--border)">
-            <span style="font-size:13px">
-              ${adminEscape(row.label)}
-              ${
-                Number.isFinite(row.doughPerPiece) ||
-                Number.isFinite(row.fillingPerPiece)
-                  ? `<span style="display:block;font-size:11px;color:var(--text3);margin-top:2px">
-                       ${Number.isFinite(row.doughPerPiece) ? `${row.doughPerPiece} g masa / ud` : ''}
-                       ${
-                         Number.isFinite(row.doughPerPiece) &&
-                         Number.isFinite(row.fillingPerPiece)
-                           ? ' · '
-                           : ''
-                       }
-                       ${Number.isFinite(row.fillingPerPiece) ? `${row.fillingPerPiece} g relleno / ud` : ''}
-                     </span>`
-                  : ''
-              }
-            </span>
-
-            <div style="text-align:right;white-space:nowrap">
-              <b>${row.qty} uds</b>
-              ${
-                Number(row.doughTotal) > 0
-                  ? `<div style="font-size:12px;color:var(--text3);margin-top:2px">
-                       ${adminProductionWeightText(row.doughTotal)} masa
-                     </div>`
-                  : ''
-              }
-              ${
-                Number(row.fillingTotal) > 0
-                  ? `<div style="font-size:12px;color:var(--text3);margin-top:2px">
-                       ${adminProductionWeightText(row.fillingTotal)} relleno
-                     </div>`
-                  : ''
-              }
-            </div>
-          </div>
-        `).join('')}
-      </div>
-    </div>
-  `;
+  const notes=[...shiftGroups.values()].map(group=>{
+    const qty=group.reduce((sum,x)=>sum+Number(x.item.qty||0),0);
+    const {from,to}=group[0];
+    const direction=inRange(from)&&inRange(to)
+      ? '↪ Shifted dispatch · '+shortDate(from)+' → '+shortDate(to)
+      : inRange(from)
+        ? '↗ Shifted to '+shortDate(to)+' · from '+shortDate(from)
+        : '↪ Shifted from '+shortDate(from)+' · to '+shortDate(to);
+    const head=direction+' · '+qty+' units';
+    const lines=group.map(x=>{
+      const client=adminOrderClientName(x.order);
+      const product=adminProductionProductLabel(x.item,catalog);
+      return '<div><b>'+adminEscape(client)+'</b> · '+adminEscape(product)+' · '+Number(x.item.qty||0)+' units</div>';
+    }).join('');
+    return '<div class="orders-shift-note"><div class="orders-shift-note-heading">'+adminEscape(head)+'</div>'+
+      '<div class="orders-shift-note-detail">'+lines+'</div></div>';
+  }).join('');
+  if(!relevant.length){el.innerHTML='<div class="info-box"><b>🚚 Dispatch · '+period+'</b><p>No confirmed items for dispatch.</p></div>'+notes;return;}
+  el.innerHTML='<div class="info-box production-card orders-production-day">'+
+    '<div class="production-card-header"><div><div class="production-card-title">🚚 Dispatch · '+period+'</div>'+
+    '<div class="production-card-meta">'+relevant.length+' orders · '+units+' units</div></div></div>'+
+    '<div class="production-section"><div class="production-mobile-kpis">'+
+    '<div class="production-mobile-kpi"><b>'+units+'</b><span>units</span></div>'+
+    '<div class="production-mobile-kpi"><b>'+adminProductionWeightText(dough)+'</b><span>total dough</span></div>'+
+    '<div class="production-mobile-kpi"><b>'+adminProductionWeightText(filling)+'</b><span>total filling</span></div></div>'+
+    '<div class="production-v5-dough-split"><div><span>Masa brioche · Hornear</span><b>'+adminProductionWeightText(brioche)+'</b></div>'+
+    '<div><span>Masa de levadura · Freír</span><b>'+adminProductionWeightText(yeast)+'</b></div></div>'+
+    '<table class="production-v4-table"><thead><tr><th>Product</th><th>Units</th><th>Dough</th><th>Filling</th></tr></thead><tbody>'+
+    rows.map(r=>'<tr><td>'+adminEscape(r.label)+'</td><td>'+r.qty+'</td><td>'+adminProductionWeightText(r.doughTotal)+'</td><td>'+adminProductionWeightText(r.fillingTotal)+'</td></tr>').join('')+
+    '<tr class="production-v4-total"><td>Total</td><td>'+units+'</td><td>'+adminProductionWeightText(dough)+'</td><td>'+adminProductionWeightText(filling)+'</td></tr></tbody></table></div></div>'+notes;
 }
-
 
 
 window.cancelInvoiceByNumber = async function() {
@@ -6120,7 +6018,8 @@ async function renderOrders(refresh = true) {
 
   let orders=_orders;
   if(filter) orders=orders.filter(o=>o.status===filter);
-  if(dateFrom || dateTo) orders=orders.filter(o=>adminOrderMatchesDate(o,dateFrom,dateTo));
+  const dispatchCatalog=new Map((_catalog||[]).map(p=>[String(p?.id||''),p]));
+  if(dateFrom || dateTo) orders=orders.filter(o=>adminDispatchOrderVisibleInRange(o,dateFrom,dateTo,dispatchCatalog));
 
   const el=document.getElementById('orders-list');
   if(!orders.length){el.innerHTML='<div class="empty-state"><div class="eicon">📋</div><p>No orders</p></div>';return;}
@@ -6142,6 +6041,10 @@ async function renderOrders(refresh = true) {
     const statusStyle = waPending ? 'background:#F59E0B;color:#1A1208' : '';
     const shouldOpen = waPending || String(window._adminOpenOrderId || '') === String(o.id);
 
+    const dispatchVisibleItems=(dateFrom||dateTo)&&['confirmed','done'].includes(String(o.status||''))
+      ? adminDispatchItemsInRange(o,dateFrom,dateTo,dispatchCatalog)
+      : (o.items||[]);
+    const dispatchPartial=dispatchVisibleItems.length<(o.items||[]).length;
     const itemSubtotal=(o.items||[]).reduce((sum,i)=>sum+(Number(i.price||0)*Number(i.qty||0)),0);
     const subtotal=Number.isFinite(Number(o.subtotal))?Number(o.subtotal):itemSubtotal;
     const deliveryFeeRaw=o.deliveryFee??o.delivery?.fee;
@@ -6170,8 +6073,11 @@ async function renderOrders(refresh = true) {
 
     const totalsHtml=`<div class="info-box" style="margin:10px 0;font-size:13px;line-height:1.6">
       <div style="display:flex;justify-content:space-between;gap:12px"><span>Products</span><b>${formatPrice(subtotal)}</b></div>
-      ${(deliveryMethod==='delivery'||deliveryFee>0)?`<div style="display:flex;justify-content:space-between;gap:12px"><span>Delivery</span><b>${formatPrice(deliveryFee)}</b></div>`:''}
-      <div style="display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--border);margin-top:6px;padding-top:6px"><span>Total</span><b>${formatPrice(total)}</b></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin:6px 0">
+        <div><label for="admin-fee-${adminEscape(o.id)}">Delivery fee (€)</label><div style="font-size:11px;color:var(--text3)">Charged once per order, regardless of the number of deliveries.</div></div>
+        <input id="admin-fee-${adminEscape(o.id)}" type="number" min="0" step="0.01" value="${deliveryFee}" style="width:90px" ${adminCanEditFee(o)?'':'disabled'} oninput="adminPreviewDeliveryTotal('${o.id}')">
+      </div>
+      <div style="display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--border);margin-top:6px;padding-top:6px"><span>Order total</span><b id="admin-order-total-${adminEscape(o.id)}">${formatPrice(total)}</b></div>
     </div>`;
 
     return`<div class="order-card">
@@ -6188,13 +6094,14 @@ async function renderOrders(refresh = true) {
       </div>
       <div class="order-body${shouldOpen?' open':''}">
         <ul style="font-size:13px;color:var(--text2);margin-bottom:10px;list-style:none;padding:0">
-          ${(o.items||[]).map((i,itemIndex)=>{
+          ${dispatchVisibleItems.map(i=>{
+            const itemIndex=(o.items||[]).indexOf(i);
             const originalQty = Number(i.originalQty ?? i.qty ?? 0);
             const confirmedQty = Number(i.qty ?? originalQty);
 
             return `<li style="margin-bottom:8px">
-              <div>• ${adminEscape(i.name)} × ${confirmedQty} = ${formatPrice(i.price*confirmedQty)}</div>
-              ${o.status === 'new' ? `
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>• ${adminEscape(i.name)} × ${confirmedQty} = ${formatPrice(i.price*confirmedQty)}</span>${adminInlineDispatch(o,i,itemIndex,dispatchCatalog)}</div>
+              ${o.status === 'new' && adminCanEditDispatch(o) ? `
                 <div style="display:flex;align-items:center;gap:7px;margin:5px 0 0 14px;font-size:12px;color:var(--text3)">
                   <span>Confirmed qty</span>
                   <input
@@ -6219,6 +6126,7 @@ async function renderOrders(refresh = true) {
             </li>`;
           }).join('')}
         </ul>
+        ${dispatchPartial?'<div class="info-box" style="font-size:12px">Only items dispatched in selected period are shown. Order total below is for the entire order.</div>':''}
         ${totalsHtml}
         <div style="font-size:13px;color:var(--text2);margin-bottom:10px;line-height:1.55">
           ${deliveryHtml}
@@ -6230,18 +6138,19 @@ async function renderOrders(refresh = true) {
         </div>
 
         <div class="info-box" style="margin:10px 0;font-size:13px;line-height:1.5">
-          <b>📅 Delivery date / time</b>
-          <div style="display:grid;grid-template-columns:150px 1fr auto;gap:8px;margin-top:8px;align-items:center">
-            <input type="date" id="admin-delivery-date-${adminEscape(o.id)}" value="${adminEscape(o.delivery?.date || '')}">
-            <input type="text" id="admin-delivery-time-${adminEscape(o.id)}" value="${adminEscape(o.delivery?.time || '')}" placeholder="Time / window">
-            <button type="button" class="btn btn-primary btn-sm" onclick="saveAdminOrderDelivery('${o.id}')">Save delivery</button>
+          <b>📅 Delivery / Pickup</b>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:center">
+            <input type="date" aria-label="Original delivery date" id="admin-delivery-date-${adminEscape(o.id)}" value="${adminEscape(o.delivery?.date || '')}" style="width:150px" ${adminCanEditDispatch(o)?'':'disabled'} onchange="adminRefreshAutoDispatch('${o.id}')">
+            <input type="text" id="admin-delivery-time-${adminEscape(o.id)}" value="${adminEscape(o.delivery?.time || '')}" placeholder="Time / window" style="flex:1;min-width:120px" ${adminCanEditDispatch(o)?'':'disabled'}>
           </div>
+          ${adminCanEditFee(o)?`<button type="button" class="btn btn-primary btn-sm" style="margin-top:8px" onclick="adminSaveDispatchDetails('${o.id}')">Save changes</button>`:''}
+          ${adminOrderInvoiceLocked(o)?'<small>Invoice exists — editing locked.</small>':''}
           ${o.status==='confirmed'?'<div style="font-size:12px;color:var(--text3);margin-top:6px">Changing delivery will require WhatsApp confirmation again.</div>':''}
         </div>
 
         ${invoiceHtml}
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-          <select style="width:auto;padding:6px 10px;font-size:13px;border-radius:20px" onchange="changeOrderStatus('${o.id}',this.value)">
+          <select style="width:auto;padding:6px 10px;font-size:13px;border-radius:20px" onchange="changeOrderStatus('${o.id}',this.value,this)">
             ${['new','confirmed','done','cancelled'].map(s=>`<option value="${s}"${o.status===s?' selected':''}>${STATUS_LABEL[s]}</option>`).join('')}
           </select>
           ${waPending&&adminConfirmWaUrl(o)?`<a class="btn btn-green" data-wa-order-id="${adminEscape(o.id)}" href="${adminEscape(adminConfirmWaUrl(o))}" target="_blank" rel="noopener">📲 Send WhatsApp confirmation</a>`:''}
@@ -6919,13 +6828,16 @@ function adminConfirmWaUrl(o) {
     pickup: 'Recogida'
   }[deliveryMethod] || deliveryMethod || '';
 
+  const dispatchCatalog = new Map((_catalog || []).map(p => [String(p?.id || ''), p]));
+  const dispatchDates = [...new Set((o.items || []).map(i => adminDispatchItemDate(o,i,dispatchCatalog)).filter(Boolean))].sort();
   const items = (o.items || []).map(i => {
     const itemName = String(i.name || 'Producto').trim();
     const qty = Number(i.qty || 0);
     const price = Number(i.price || 0);
     const lineTotal = qty * price;
 
-    return `- ${itemName}: ${qty} x ${formatPrice(price)} = ${formatPrice(lineTotal)}`;
+    const target = adminDispatchItemDate(o,i,dispatchCatalog);
+    return `- ${itemName}: ${qty} x ${formatPrice(price)} = ${formatPrice(lineTotal)}${target ? ` · ${target.split('-').reverse().join('/')}` : ''}`;
   });
 
   const itemSubtotal = (o.items || []).reduce((sum, i) => {
@@ -6942,8 +6854,8 @@ function adminConfirmWaUrl(o) {
     '',
     'Tu pedido de Look-in Brioche está confirmado.',
     '',
-    deliveryDate ? `Fecha de entrega: ${deliveryDate}` : '',
-    deliveryTime ? `Hora: ${deliveryTime}` : '',
+    dispatchDates.length ? `Fecha(s) de entrega/recogida: ${dispatchDates.map(d=>d.split('-').reverse().join('/')).join(', ')}` : (deliveryDate ? `Fecha de entrega: ${deliveryDate}` : ''),
+    deliveryTime && dispatchDates.includes(deliveryDateRaw) ? `Hora (${deliveryDateRaw.split('-').reverse().join('/')}): ${deliveryTime}` : '',
     deliveryMethodLabel ? `Tipo: ${deliveryMethodLabel}` : '',
     deliveryAddress && deliveryMethod !== 'pickup' ? `Dirección: ${deliveryAddress}` : '',
     payLabel ? `Pago: ${payLabel}` : '',
@@ -6972,51 +6884,9 @@ function adminSafeSelectorValue(v) {
   return String(v || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 }
 
-function adminShowWaActionPanel(order) {
-  if (!order || typeof adminConfirmWaUrl !== 'function') return;
-
-  const url = adminConfirmWaUrl(order);
-  if (!url) {
-    showToast('No phone number for WhatsApp');
-    return;
-  }
-
-  let box = document.getElementById('admin-wa-action-panel');
-  if (!box) {
-    box = document.createElement('div');
-    box.id = 'admin-wa-action-panel';
-    box.style.cssText = [
-      'position:fixed',
-      'right:18px',
-      'bottom:18px',
-      'z-index:99999',
-      'width:min(360px,calc(100vw - 36px))',
-      'background:#1f6f3a',
-      'color:#fff',
-      'border:1px solid rgba(255,255,255,.25)',
-      'border-radius:18px',
-      'box-shadow:0 18px 50px rgba(0,0,0,.35)',
-      'padding:14px',
-      'font-size:14px'
-    ].join(';');
-    document.body.appendChild(box);
-  }
-
-  const name =
-    adminOrderClientName(order, 'client');
-
-  box.innerHTML = `
-    <div style="display:flex;gap:10px;align-items:flex-start;justify-content:space-between">
-      <div>
-        <div style="font-weight:900;margin-bottom:4px">✅ Order confirmed</div>
-        <div style="opacity:.92;font-size:13px">Send WhatsApp confirmation to ${adminEscape(name)}</div>
-      </div>
-      <button type="button" onclick="document.getElementById('admin-wa-action-panel')?.remove()" style="background:transparent;border:0;color:#fff;font-size:20px;line-height:1;cursor:pointer">×</button>
-    </div>
-    <a href="${adminEscape(url)}" target="_blank" rel="noopener" style="display:block;margin-top:12px;background:#fff;color:#1f6f3a;text-align:center;text-decoration:none;font-weight:900;border-radius:12px;padding:12px">
-      📲 Send WhatsApp confirmation
-    </a>
-  `;
+/* WhatsApp confirmation is available in the order card only. */
+function adminShowWaActionPanel() {
+  document.getElementById('admin-wa-action-panel')?.remove();
 }
 
 function adminFocusWaButton(orderId) {
@@ -7145,8 +7015,17 @@ function adminConfirmedOrderTotals(order, items) {
   };
 }
 
-window.changeOrderStatus = async (id,status) => {
+
+/* Delivery fee is edited independently in the order card. */
+
+
+window.changeOrderStatus = async (id,status,select) => {
   const order = adminGetOrderForAction(id);
+  if(!order || status===order.status) return;
+  if(adminDispatchSaveInProgress.has(id)||adminDispatchFieldsDirty(order)){
+    if(select)select.value=order.status;
+    showToast('Save delivery changes first');return;
+  }
 
   const patch = { status };
 
@@ -7154,6 +7033,8 @@ window.changeOrderStatus = async (id,status) => {
     try {
       const confirmedItems = adminCollectConfirmedItems(id, order);
       const totals = adminConfirmedOrderTotals(order, confirmedItems);
+      totals.total = Math.round((totals.subtotal + totals.deliveryFee)*100)/100;
+      patch.delivery = {...(order.delivery || {}), fee: totals.deliveryFee};
 
       patch.items = confirmedItems;
       patch.subtotal = totals.subtotal;
@@ -7181,15 +7062,9 @@ window.changeOrderStatus = async (id,status) => {
     await fbUpdateOrder(id,patch);
     if (order) Object.assign(order, patch);
 
-    showToast(status === 'confirmed' ? 'Order confirmed. Send WhatsApp confirmation.' : 'Status updated');
+    if (status !== 'confirmed') showToast('Status updated');
     renderOrders();
 
-    if (status === 'confirmed') {
-      const updatedOrder = adminGetOrderForAction(id) || order;
-      setTimeout(() => {
-        if (typeof adminShowWaActionPanel === 'function') adminShowWaActionPanel(updatedOrder);
-      }, 80);
-    }
   } catch(e) {
     console.error('Order status update error:', e);
     showToast('Error updating status');
