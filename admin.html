@@ -5463,8 +5463,22 @@ function adminFixedOrderUnitPrice(
   client,
   product,
   variant,
-  variantIndex
+  variantIndex,
+  deliveryDate
 ) {
+  const freeKey = clientVariantPriceStorageKey(
+    product.id, variant.key || 'standard'
+  );
+  const free = client?.freeAssortment?.[freeKey];
+  const date = String(deliveryDate || '').slice(0, 10);
+
+  if (free?.enabled === true && (
+    free.mode === 'always' ||
+    (free.mode === 'period' && date &&
+      free.from && free.to &&
+      date >= free.from && date <= free.to)
+  )) return 0;
+
   const packQty =
     Math.max(
       1,
@@ -5483,7 +5497,7 @@ function adminFixedOrderUnitPrice(
 
   if (
     Number.isFinite(customPackPrice) &&
-    customPackPrice > 0
+    customPackPrice >= 0
   ) {
     return customPackPrice / packQty;
   }
@@ -5650,7 +5664,8 @@ function adminFixedOrderItems(
             client,
             product,
             variant,
-            variantIndex
+            variantIndex,
+            deliveryDate
           );
 
         items.push({
@@ -8129,7 +8144,11 @@ function adminClientVariantCustomPrice(
 
   const specific = Number(customPrices?.[specificKey]);
 
-  if (Number.isFinite(specific) && specific > 0) {
+  if (
+    customPrices?.[specificKey] != null &&
+    customPrices[specificKey] !== '' &&
+    Number.isFinite(specific) && specific >= 0
+  ) {
     return specific;
   }
 
@@ -8138,7 +8157,11 @@ function adminClientVariantCustomPrice(
   if (variantIndex === 0) {
     const legacy = Number(customPrices?.[productId]);
 
-    if (Number.isFinite(legacy) && legacy > 0) {
+    if (
+      customPrices?.[productId] != null &&
+      customPrices[productId] !== '' &&
+      Number.isFinite(legacy) && legacy >= 0
+    ) {
       return legacy;
     }
   }
@@ -8178,7 +8201,8 @@ function adminClientCustomPriceCount(client) {
 
 function renderClientCustomPrices(
   customPrices = {},
-  stableAssortment = {}
+  stableAssortment = {},
+  freeAssortment = {}
 ) {
   const el = document.getElementById('cm-custom-prices');
   if (!el) return;
@@ -8216,6 +8240,9 @@ function renderClientCustomPrices(
 
       const stableSelected =
         stableAssortment?.[stableKey] === true;
+
+      const free = freeAssortment?.[stableKey];
+      const freeSelected = free?.enabled === true;
 
       return `
         <div class="client-variant-price-row">
@@ -8263,6 +8290,38 @@ function renderClientCustomPrices(
               >
               Stable assortment
             </label>
+
+            <div data-free-row
+              style="display:flex;flex-direction:column;gap:6px">
+              <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700">
+                <input type="checkbox"
+                  style="width:18px;height:18px;min-width:18px;display:inline-block !important;appearance:checkbox !important;-webkit-appearance:checkbox !important;opacity:1 !important;visibility:visible !important;accent-color:var(--brand)"
+                  data-free-product="${adminAttrEscape(productId)}"
+                  data-free-variant="${adminAttrEscape(variantKey)}"
+                  ${freeSelected ? 'checked' : ''}
+                  onchange="this.closest('[data-free-row]').querySelector('[data-free-options]').hidden=!this.checked"
+                >
+                Free of charge
+              </label>
+
+              <div data-free-options ${freeSelected ? '' : 'hidden'}>
+                <select data-free-mode
+                  onchange="this.parentElement.querySelector('[data-free-dates]').hidden=this.value!=='period'">
+                  <option value="always" ${free?.mode !== 'period' ? 'selected' : ''}>Unlimited</option>
+                  <option value="period" ${free?.mode === 'period' ? 'selected' : ''}>For a period</option>
+                </select>
+                <div data-free-dates ${free?.mode === 'period' ? '' : 'hidden'}>
+                  <label>From
+                    <input type="date" data-free-from
+                      value="${adminAttrEscape(free?.from || '')}">
+                  </label>
+                  <label>Until
+                    <input type="date" data-free-to
+                      value="${adminAttrEscape(free?.to || '')}">
+                  </label>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       `;
@@ -8278,6 +8337,33 @@ function renderClientCustomPrices(
       </div>
     `;
   }).join('');
+}
+
+function collectClientFreeAssortment() {
+  const result = {};
+
+  document.querySelectorAll('[data-free-row]').forEach(row => {
+    const checkbox = row.querySelector('[data-free-product]');
+    const key = clientVariantPriceStorageKey(
+      checkbox.dataset.freeProduct,
+      checkbox.dataset.freeVariant
+    );
+
+    const mode = row.querySelector('[data-free-mode]').value;
+    const from = row.querySelector('[data-free-from]').value;
+    const to = row.querySelector('[data-free-to]').value;
+
+    if (checkbox.checked && mode === 'period' &&
+        (!from || !to || from > to)) {
+      throw new Error('Invalid free-of-charge period');
+    }
+
+    result[key] = checkbox.checked
+      ? {enabled: true, mode, from, to}
+      : null;
+  });
+
+  return result;
 }
 
 function collectClientCustomPrices() {
@@ -8303,7 +8389,7 @@ function collectClientCustomPrices() {
     const number = Number(raw);
 
     const value =
-      Number.isFinite(number) && number > 0
+      raw !== '' && Number.isFinite(number) && number >= 0
         ? number
         : null;
 
@@ -8769,7 +8855,8 @@ window.openClientModal = async id => {
     document.getElementById('cm-coeff').value=c.coeff||1;document.getElementById('cm-group').value=c.group||'retail';
     renderClientCustomPrices(
       c.customPrices || {},
-      c.stableAssortment || {}
+      c.stableAssortment || {},
+      c.freeAssortment || {}
     );
 
     renderClientFixedProductionPlan(
@@ -8781,7 +8868,7 @@ window.openClientModal = async id => {
     document.getElementById('cm-payment').value='';
     document.getElementById('cm-lang').value='es';
     document.getElementById('cm-disc').value='0';document.getElementById('cm-coeff').value='1';document.getElementById('cm-group').value='retail';
-    renderClientCustomPrices({}, {});
+    renderClientCustomPrices({}, {}, {});
     renderClientFixedProductionPlan({});
   }
   document.getElementById('client-modal').classList.add('open');
@@ -8881,7 +8968,14 @@ window.saveClient = async () => {
   const login=document.getElementById('cm-login').value.trim();
   const pass=document.getElementById('cm-pass').value.trim();
   if(!login||!pass){showToast('Login and password required');return;}
-  const data={login,password:pass,name:document.getElementById('cm-name').value.trim(),
+  let freeAssortment;
+  try {
+    freeAssortment = collectClientFreeAssortment();
+  } catch (error) {
+    showToast(error.message);
+    return;
+  }
+  const data={freeAssortment,login,password:pass,name:document.getElementById('cm-name').value.trim(),
     phone:document.getElementById('cm-phone').value.trim(),
     contactPerson:document.getElementById('cm-contact-person').value.trim(),
     contactPhone:document.getElementById('cm-contact-phone').value.trim(),

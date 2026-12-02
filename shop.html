@@ -853,11 +853,23 @@ function clientCustomPackPrice(p, variantKey) {
     selectedVariant.key
   );
 
+  const free = user.freeAssortment?.[specificKey];
+  const date = document.getElementById('ch-date')?.value || '';
+
+  if (free?.enabled === true && (
+    free.mode === 'always' ||
+    (free.mode === 'period' && date &&
+      free.from && free.to &&
+      date >= free.from && date <= free.to)
+  )) return 0;
+
   const specificPrice = Number(prices[specificKey]);
 
   if (
+    prices[specificKey] != null &&
+    prices[specificKey] !== '' &&
     Number.isFinite(specificPrice) &&
-    specificPrice > 0
+    specificPrice >= 0
   ) {
     return specificPrice;
   }
@@ -873,8 +885,10 @@ function clientCustomPackPrice(p, variantKey) {
     const legacyPrice = Number(prices[String(p.id)]);
 
     if (
+      prices[String(p.id)] != null &&
+      prices[String(p.id)] !== '' &&
       Number.isFinite(legacyPrice) &&
-      legacyPrice > 0
+      legacyPrice >= 0
     ) {
       return legacyPrice;
     }
@@ -1641,6 +1655,12 @@ function updatePayNote(){
 document.getElementById('ch-invoice-details')?.addEventListener('input', () => {
   const msg=document.getElementById('invoice-required-msg');
   if(msg) msg.style.display='none';
+});
+
+document.getElementById('ch-date')?.addEventListener('change', () => {
+  renderCatalog();
+  renderCart();
+  updateCheckoutTotals();
 });
 
 window.openDatePicker = () => {
