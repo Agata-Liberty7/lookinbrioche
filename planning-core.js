@@ -47,7 +47,71 @@
     if (!Number.isFinite(spare) || spare <= 0 || !Number.isFinite(base) || base <= 0) return value;
     return value + Math.ceil(value / base) * spare;
   }
+  /* Prep V1.1: read-only projection, all times are explicit epoch milliseconds. */
+  function buildPrepProjection({now, demands, lots, batchFor, reserveGrams=0}) {
+    if (!Number.isFinite(now)) throw new Error('Invalid projection time');
+    const pool = new Map(), grouped = new Map(), rows = [];
+    const keyOf = x => JSON.stringify([x.kind, x.key]);
+    for (const lot of lots || []) {
+      if (!Number.isFinite(lot.grams) || lot.grams <= 0 ||
+          !Number.isFinite(lot.preparedAt) || !Number.isFinite(lot.expiresAt) ||
+          lot.preparedAt > now || lot.expiresAt <= now || lot.expiresAt <= lot.preparedAt) continue;
+      const key = keyOf(lot);
+      if (!pool.has(key)) pool.set(key, []);
+      pool.get(key).push({...lot, projected:false});
+    }
+    for (const d of demands || []) {
+      if (!['dough','filling'].includes(d.kind) || !d.key ||
+          !Number.isFinite(d.grams) || d.grams <= 0 ||
+          !Number.isFinite(d.useAt) || d.useAt < now) throw new Error('Invalid Prep demand');
+      const k = JSON.stringify([d.kind,d.key,d.useAt]);
+      const old = grouped.get(k);
+      if (old) {
+        if (old.prepAt !== d.prepAt || old.lifeHours !== d.lifeHours) throw new Error('Conflicting Prep configuration: '+d.key);
+        old.grams += d.grams;
+      } else grouped.set(k,{...d});
+    }
+    const ordered=[...grouped.values()].sort((a,b)=>a.useAt-b.useAt);
+    for (const d of ordered) {
+      const k = keyOf(d);
+      if (!pool.has(k)) pool.set(k,[]);
+      const available = pool.get(k);
+      const eligible = available.filter(x=>x.grams>0 && x.preparedAt<=d.useAt && x.expiresAt>d.useAt)
+        .sort((a,b)=>a.expiresAt-b.expiresAt);
+      const stock = eligible.reduce((n,x)=>n+x.grams,0);
+      let remaining=d.grams, actualUsed=0, projectedUsed=0;
+      for (const lot of eligible) {
+        const used=Math.min(remaining,lot.grams);
+        lot.grams-=used; remaining-=used;
+        if(lot.projected) projectedUsed+=used; else actualUsed+=used;
+      }
+      const deficit=remaining;
+      // Reserve is retained in the pool, never treated as consumption.
+      const next=d.kind==='dough'&&d.key==='brioche'?ordered.find(x=>x.kind===d.kind&&x.key===d.key&&x.useAt>d.useAt):null;
+      const newExpiry=d.prepAt+d.lifeHours*3600000;
+      const reserveTarget=next&&Number.isFinite(newExpiry)&&newExpiry>next.useAt?Math.max(0,Number(reserveGrams)||0):0;
+      const retained=next?available.filter(x=>x.grams>0&&x.preparedAt<=d.useAt&&x.expiresAt>next.useAt).reduce((n,x)=>n+x.grams,0):0;
+      const reserveDeficit=Math.max(0,reserveTarget-retained);
+      const requiredMake=deficit+reserveDeficit;
+      let make=0,batches=[],issue=null;
+      if(requiredMake>0) {
+        if(!Number.isFinite(d.prepAt)) issue='no-prep';
+        else if(d.prepAt<now) issue='prep-overdue';
+        else if(d.prepAt>d.useAt) issue='prep-after-use';
+        else if(!Number.isFinite(d.lifeHours)||d.lifeHours<=0) issue='shelf-life-unknown';
+        else if(d.prepAt+d.lifeHours*3600000<=d.useAt) issue='expires-before-use';
+        else {
+          const plan=batchFor ? batchFor(d,requiredMake) : {total:Math.ceil(requiredMake),batches:[]};
+          if(!plan||!Number.isFinite(plan.total)||plan.total<requiredMake) throw new Error('Invalid batch plan');
+          make=plan.total; batches=plan.batches||[];
+          if(make>deficit) available.push({grams:make-deficit,preparedAt:d.prepAt,expiresAt:d.prepAt+d.lifeHours*3600000,projected:true});
+        }
+      }
+      rows.push({...d,required:d.grams,stock,actualUsed,projectedUsed,deficit,reserveTarget,reserveDeficit,make,batches,issue,uncovered:make?0:deficit});
+    }
+    return rows;
+  }
   global.LookinPlanningCore = Object.freeze({
-    itemKey, aggregateItems, unitsFromItems, mergeFixedAndActualItems, qtyWithSpare
+    itemKey, aggregateItems, unitsFromItems, mergeFixedAndActualItems, qtyWithSpare, buildPrepProjection
   });
 })(typeof window !== 'undefined' ? window : globalThis);

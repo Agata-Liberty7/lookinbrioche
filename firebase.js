@@ -34,7 +34,22 @@ export async function fbGetSettings() {
   return await getDocData('config/settings');
 }
 export async function fbSaveSettings(data) {
-  await setDocData('config/settings', data);
+  // Inventory is written only through the transaction below.
+  const {productionStock,prepCompletions,doughStockG,doughStockDate,...other}=data;
+  await setDocData('config/settings', other);
+}
+export async function fbMutateProductionStock(mutate) {
+  const ref=doc(db,'config/settings');
+  return await runTransaction(db,async tx=>{
+    const snap=await tx.get(ref);
+    if(!snap.exists())throw new Error('Settings unavailable');
+    const remote=snap.data();
+    const changes=mutate(remote);
+    if(!changes||!changes.productionStock)throw new Error('Invalid inventory change');
+    for(const key of Object.keys(changes))if(!['productionStock','prepCompletions','doughStockG','doughStockDate'].includes(key))throw new Error('Invalid inventory field');
+    tx.update(ref,changes);
+    return {...remote,...changes};
+  });
 }
 
 // ─── Catalog ──────────────────────────────────────────────────────────────────
