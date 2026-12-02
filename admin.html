@@ -815,6 +815,8 @@
 }
 </style>
 
+<script src="planning-core.js?v=1"></script>
+
 <style>
   /* LOOKIN CLIENT STABLE CHECKBOX VISUAL V3 */
   label:has(> input[data-client-stable-product]) {
@@ -2518,47 +2520,10 @@ function adminClientFixedPlanRule(client, date) {
 }
 
 function adminProductionItemKey(item) {
-  const productId = String(
-    item?.id ||
-    item?.productId ||
-    ''
-  ).trim();
-
-  const variantKey = String(
-    item?.variantKey ||
-    'standard'
-  ).trim();
-
-  return `${productId}::${variantKey}`;
+  return window.LookinPlanningCore.itemKey(item);
 }
-
 function adminAggregateProductionItems(items) {
-  const map = new Map();
-
-  (items || []).forEach(item => {
-    const qty = Number(item?.qty || 0);
-
-    if (!Number.isFinite(qty) || qty <= 0) {
-      return;
-    }
-
-    const key = adminProductionItemKey(item);
-    const current = map.get(key);
-
-    if (current) {
-      current.qty += qty;
-    } else {
-      map.set(
-        key,
-        {
-          ...item,
-          qty
-        }
-      );
-    }
-  });
-
-  return [...map.values()];
+  return window.LookinPlanningCore.aggregateItems(items);
 }
 
 function adminProductionItemsFromOrders(orders) {
@@ -2581,21 +2546,7 @@ function adminProductionItemsFromOrders(orders) {
 }
 
 function adminProductionUnitsFromItems(items) {
-  return (items || []).reduce(
-    (sum, item) => {
-      const qty = Number(item?.qty || 0);
-
-      return (
-        sum +
-        (
-          Number.isFinite(qty) && qty > 0
-            ? qty
-            : 0
-        )
-      );
-    },
-    0
-  );
+  return window.LookinPlanningCore.unitsFromItems(items);
 }
 
 function adminFixedPlanItemsForDate(
@@ -3256,61 +3207,11 @@ function adminVariantForProductionItem(
 }
 
 
-function adminProductionQtyWithSpare(
-  product,
-  item,
-  qty
-) {
-  const value =
-    Number(qty || 0);
-
-  if (
-    !Number.isFinite(value) ||
-    value <= 0
-  ) {
-    return 0;
-  }
-
-  const variant =
-    adminVariantForProductionItem(
-      product,
-      item
-    );
-
-  if (!variant) {
-    return value;
-  }
-
-  const spareQty =
-    Number(
-      variant.productionSpareQty || 0
-    );
-
-  const baseQty =
-    Number(
-      variant.productionSpareBaseQty || 0
-    );
-
-  if (
-    !Number.isFinite(spareQty) ||
-    spareQty <= 0 ||
-    !Number.isFinite(baseQty) ||
-    baseQty <= 0
-  ) {
-    return value;
-  }
-
-  const groups =
-    Math.ceil(
-      value / baseQty
-    );
-
-  return (
-    value +
-    groups * spareQty
-  );
+function adminProductionQtyWithSpare(product, item, qty) {
+  const variant = adminVariantForProductionItem(product, item);
+  if (!variant) return window.LookinPlanningCore.qtyWithSpare(qty, 0, 0);
+  return window.LookinPlanningCore.qtyWithSpare(qty, variant.productionSpareQty, variant.productionSpareBaseQty);
 }
-
 
 function adminPrepTasksForDate(prepDate) {
   const catalogById = new Map(
