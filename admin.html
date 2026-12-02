@@ -6829,15 +6829,34 @@ function adminConfirmWaUrl(o) {
   }[deliveryMethod] || deliveryMethod || '';
 
   const dispatchCatalog = new Map((_catalog || []).map(p => [String(p?.id || ''), p]));
-  const dispatchDates = [...new Set((o.items || []).map(i => adminDispatchItemDate(o,i,dispatchCatalog)).filter(Boolean))].sort();
-  const items = (o.items || []).map(i => {
+  const groups = new Map();
+
+  (o.items || []).forEach(i => {
+    const target = adminDispatchItemDate(o,i,dispatchCatalog)
+      || deliveryDateRaw || '';
+
+    if (!groups.has(target)) groups.set(target, []);
+
     const itemName = String(i.name || 'Producto').trim();
     const qty = Number(i.qty || 0);
     const price = Number(i.price || 0);
-    const lineTotal = qty * price;
 
-    const target = adminDispatchItemDate(o,i,dispatchCatalog);
-    return `- ${itemName}: ${qty} x ${formatPrice(price)} = ${formatPrice(lineTotal)}${target ? ` · ${target.split('-').reverse().join('/')}` : ''}`;
+    groups.get(target).push(
+      `- ${itemName}: ${qty} x ${formatPrice(price)} = ${formatPrice(qty * price)}`
+    );
+  });
+
+  const items = [...groups.keys()].sort().flatMap(day => {
+    const dateLabel = day ? day.split('-').reverse().join('/') : '';
+    const method = deliveryMethod === 'pickup' ? 'Recogida' : 'Entrega';
+    const timeLabel = deliveryTime && day === deliveryDateRaw
+      ? ` · ${deliveryTime}` : '';
+
+    return [
+      ' ',
+      dateLabel ? `${method}: ${dateLabel}${timeLabel}` : 'Productos:',
+      ...groups.get(day)
+    ];
   });
 
   const itemSubtotal = (o.items || []).reduce((sum, i) => {
@@ -6854,14 +6873,12 @@ function adminConfirmWaUrl(o) {
     '',
     'Tu pedido de Look-in Brioche está confirmado.',
     '',
-    dispatchDates.length ? `Fecha(s) de entrega/recogida: ${dispatchDates.map(d=>d.split('-').reverse().join('/')).join(', ')}` : (deliveryDate ? `Fecha de entrega: ${deliveryDate}` : ''),
-    deliveryTime && dispatchDates.includes(deliveryDateRaw) ? `Hora (${deliveryDateRaw.split('-').reverse().join('/')}): ${deliveryTime}` : '',
     deliveryMethodLabel ? `Tipo: ${deliveryMethodLabel}` : '',
     deliveryAddress && deliveryMethod !== 'pickup' ? `Dirección: ${deliveryAddress}` : '',
     payLabel ? `Pago: ${payLabel}` : '',
     '',
-    'Productos:',
     ...(items.length ? items : ['- Productos del pedido']),
+    ' ',
     '',
     `Subtotal: ${formatPrice(subtotal)}`,
     deliveryFee > 0 ? `Entrega: ${formatPrice(deliveryFee)}` : '',
