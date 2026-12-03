@@ -2578,42 +2578,39 @@ function adminProductionUnitsFromItems(items) {
   return window.LookinPlanningCore.unitsFromItems(items);
 }
 
+
+function adminOrderMatchesFixedPlan(order, clientId, date) {
+  const cid = String(clientId || '').trim();
+  const day = String(date || '');
+  if (!cid || !day) return false;
+
+  if (String(order?.customer?.userId || '').trim() !== cid)
+    return false;
+
+  const key = String(order?.fixedPlanKey || '').trim();
+
+  if (key) return key === `${cid}::${day}`;
+
+  return String(order?.delivery?.date || '') === day;
+}
+
+function adminFixedPlanIsRealized(clientId, date) {
+  return (_orders || []).some(order =>
+    adminOrderMatchesFixedPlan(order, clientId, date) &&
+    ['confirmed', 'done', 'cancelled'].includes(
+      String(order?.status || '')
+    )
+  );
+}
+
 function adminFixedPlanItemsForDate(
   client,
   rule,
   date
 ) {
   const fixedPlanIsRealizedForDate =
-    (_orders || []).some(order => {
-      const sameClient =
-        String(
-          order?.customer?.userId || ''
-        ) === String(client?.id || '');
+    adminFixedPlanIsRealized(client?.id, date);
 
-      const sameDate =
-        String(
-          order?.delivery?.date || ''
-        ) === String(date || '');
-
-      if (
-        !sameClient ||
-        !sameDate
-      ) {
-        return false;
-      }
-
-      // New keeps the reservation until the order
-      // is actually confirmed.
-      // Confirmed/Done use the real order.
-      // Cancelled removes this delivery completely.
-      return [
-        'confirmed',
-        'done',
-        'cancelled'
-      ].includes(
-        String(order?.status || '')
-      );
-    });
 
   if (fixedPlanIsRealizedForDate) {
     return [];
@@ -2902,7 +2899,9 @@ function adminBuildProductionDayPlan(date) {
         ...mergedItems
       );
     } else {
-      planUnits = rule.qty;
+      planUnits = adminFixedPlanIsRealized(clientId, date)
+        ? 0
+        : rule.qty;
 
       clientOccupiedUnits =
         Math.max(
@@ -5495,18 +5494,15 @@ function adminFixedOrderRule(
 }
 
 
-function adminFixedOrderExisting(
-  clientId,
-  deliveryDate
-) {
-  return (_orders || []).find(order =>
-    String(
-      order?.customer?.userId || ''
-    ) === String(clientId || '') &&
+function adminFixedOrderExisting(clientId, deliveryDate) {
+  const orders = _orders || [];
+  const key = `${clientId}::${deliveryDate}`;
 
-    String(
-      order?.delivery?.date || ''
-    ) === String(deliveryDate || '')
+  return orders.find(order =>
+    String(order?.fixedPlanKey || '') === key &&
+    adminOrderMatchesFixedPlan(order, clientId, deliveryDate)
+  ) || orders.find(order =>
+    adminOrderMatchesFixedPlan(order, clientId, deliveryDate)
   ) || null;
 }
 
