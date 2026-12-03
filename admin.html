@@ -2780,7 +2780,7 @@ function adminFryingDateForDelivery(deliveryDate) {
 
 function adminProductionOrderItemsForDate(date) {
   const catalogById = new Map((_catalog || []).map(p => [String(p?.id || ''), p]));
-  const orders = [], shifted = [], unresolved = [];
+  const orders = [], shifted = [], manualShifted = [], unresolved = [];
   (_orders || []).forEach(order => {
     if (!['confirmed', 'done'].includes(String(order?.status || ''))) return;
     const deliveryDate = String(order?.delivery?.date || '');
@@ -2788,16 +2788,27 @@ function adminProductionOrderItemsForDate(date) {
     const selected = (order.items || []).filter(item => {
       if (!adminIsReportProductItem(item, order)) return false;
       const target = adminDispatchItemDate(order, item, catalogById);
-      if (!item.manualDispatchDate && adminIsFriedProductionItem(item, catalogById) &&
-          target === deliveryDate && date === deliveryDate && !adminIsFryingProductionDate(deliveryDate)) {
-        unresolved.push(String(item?.name || item?.sku || 'Fried item'));
+      const manual = adminValidManualDispatchDate(item?.manualDispatchDate);
+      const technology = adminIsFriedProductionItem(item, catalogById)
+        ? 'fry' : 'oven';
+
+      if (!manual && target === deliveryDate &&
+          date === deliveryDate &&
+          !adminIsSuitableProductionDate(deliveryDate, technology)) {
+        unresolved.push(
+          String(item?.name || item?.sku || 'Product') +
+          ' (' + technology + ')'
+        );
       }
-      if (target === date && deliveryDate !== date && adminIsFriedProductionItem(item, catalogById)) shifted.push(deliveryDate);
+
+      if (target === date && deliveryDate !== date) {
+        (manual ? manualShifted : shifted).push(deliveryDate);
+      }
       return target === date;
     });
     if (selected.length) orders.push({...order, items: selected});
   });
-  return {orders, shifted, unresolved};
+  return {orders, shifted, manualShifted, unresolved};
 }
 
 function adminBuildProductionDayPlan(date) {
@@ -3025,8 +3036,9 @@ function adminBuildProductionDayPlan(date) {
     date,
     dayConfig,
     confirmedOrders,
-    fryShiftedFromDates: [...new Set(fryRouting.shifted)],
-    fryUnresolvedProducts: [...new Set(fryRouting.unresolved)],
+    autoShiftedFromDates: [...new Set(fryRouting.shifted)],
+    manualShiftedFromDates: [...new Set(fryRouting.manualShifted)],
+    unresolvedRoutingProducts: [...new Set(fryRouting.unresolved)],
     confirmedUnits,
     fixedUnits,
     occupiedUnits,
@@ -4648,16 +4660,22 @@ function renderWeeklyPlanning() {
       );
     }
 
-    if (plan.fryShiftedFromDates?.length) {
+    if (plan.autoShiftedFromDates?.length) {
       alerts.push(
-        '↪ Fried items moved from ' +
-        plan.fryShiftedFromDates.map(adminPlanningShortDate).join(', ')
+        '↪ Auto transfer from ' +
+        plan.autoShiftedFromDates.map(adminPlanningShortDate).join(', ')
       );
     }
-    if (plan.fryUnresolvedProducts?.length) {
+    if (plan.manualShiftedFromDates?.length) {
       alerts.push(
-        '⚠ No frying/mixed day configured in next 35 days: ' +
-        plan.fryUnresolvedProducts.join(', ')
+        '↪ Manual transfer from ' +
+        plan.manualShiftedFromDates.map(adminPlanningShortDate).join(', ')
+      );
+    }
+    if (plan.unresolvedRoutingProducts?.length) {
+      alerts.push(
+        '⚠ No suitable production day in next 35 days: ' +
+        plan.unresolvedRoutingProducts.join(', ')
       );
     }
 
@@ -5145,11 +5163,6 @@ window.adminSaveDispatchDetails = async id => {
       const target=shift.dataset.manual==='1'?shift.value:'';
       if(shift.dataset.manual==='1'&&!adminValidManualDispatchDate(target)) throw new Error('Invalid dispatch date');
       if(target===(item.manualDispatchDate||'')) return next;
-      if(target){
-        const mode=adminProductionDayConfig(target)?.mode;
-        const fry=adminIsFriedProductionItem(item,catalog);
-        if(mode!=='mixed'&&mode!==(fry?'fry':'oven')) throw new Error('Selected date is not a suitable production day: '+target);
-      }
       changed=true; return {...next,manualDispatchDate:target||null};
     });
     if(qtyChanged){items=items.filter(item=>Number(item.qty)>0);if(!items.length)throw new Error('Order cannot be empty');}
@@ -5173,12 +5186,30 @@ window.adminSaveDispatchDetails = async id => {
   finally{adminDispatchSaveInProgress.delete(id);}
 };
 
+
+function adminIsSuitableProductionDate(date, technology) {
+  const mode = adminProductionDayConfig(date)?.mode;
+  return mode === 'mixed' || mode === technology;
+}
+
+function adminNextProductionDate(date, technology) {
+  for (let offset = 0; offset <= 35; offset += 1) {
+    const candidate = adminAddDateDays(date, offset);
+    if (candidate &&
+        adminIsSuitableProductionDate(candidate, technology)) {
+      return candidate;
+    }
+  }
+  return '';
+}
+
 function adminDispatchItemDate(order, item, catalog) {
   const original = String(order?.delivery?.date || '');
   if (!adminDateOnly(original)) return original;
   if (adminValidManualDispatchDate(item?.manualDispatchDate)) return item.manualDispatchDate;
-  if (!adminIsFriedProductionItem(item, catalog)) return original;
-  return adminFryingDateForDelivery(original) || original;
+  const technology =
+    adminIsFriedProductionItem(item, catalog) ? 'fry' : 'oven';
+  return adminNextProductionDate(original, technology) || original;
 }
 function adminDispatchItemsInRange(order, from, to, catalog) {
   return (order?.items || []).filter(item => {
@@ -5381,24 +5412,11 @@ function adminFixedOrderWeekdayKey(date) {
 
 
 function adminFixedOrderDayMode(date) {
-  const key =
-    adminFixedOrderWeekdayKey(date);
+  const value = date instanceof Date
+    ? adminLocalDateISO(date)
+    : date;
 
-  const stored =
-    window._settings?.productionWeek?.[key];
-
-  if (
-    stored &&
-    ['oven', 'fry', 'off'].includes(stored.mode)
-  ) {
-    return stored.mode;
-  }
-
-  // Compatibility with the current default production week.
-  if (key === 'sun') return 'off';
-  if (key === 'wed') return 'fry';
-
-  return 'oven';
+  return adminProductionDayConfig(value)?.mode || 'off';
 }
 
 
@@ -5664,6 +5682,7 @@ function adminFixedOrderItems(
         : 'oven';
 
     if (
+      dayMode !== 'mixed' &&
       productMode &&
       productMode !== dayMode
     ) {
