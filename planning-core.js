@@ -199,8 +199,102 @@
     };
   }
 
+  /* Weighted additional demand by client, SKU and weekday. */
+  function forecastWeightedItems({
+    history, known, activeSkuKeys, activeClientIds,
+    today, targetDate, historyStart, minSamples = 4
+  }) {
+    const DAY = 86400000;
+    function stamp(day) {
+      const n = Date.parse(day + 'T00:00:00Z');
+      if (!Number.isFinite(n) ||
+          new Date(n).toISOString().slice(0, 10) !== day) {
+        throw new Error('Invalid forecast date: ' + day);
+      }
+      return n;
+    }
+    const now = stamp(today);
+    const target = stamp(targetDate);
+    const start = stamp(historyStart);
+    if (target < now || start > now) throw new Error('Invalid forecast period');
+    const weekday = new Date(target).getUTCDay();
+    const activeSkus = new Set(activeSkuKeys);
+    const activeClients = new Set(activeClientIds.map(String));
+    const firstClient = new Map(), firstSku = new Map();
+    const pairs = new Map(), committed = new Map();
+    const anonymous = new Map();
+    const pairKey = (client, sku) => JSON.stringify([client, sku]);
+    function earliest(map, key, date) {
+      map.set(key, Math.min(map.get(key) ?? Infinity, date));
+    }
+    for (const row of history || []) {
+      const date = stamp(row.date);
+      if (date >= now) continue;
+      const client = String(row.clientId || '');
+      for (const item of aggregateItems(row.items || [])) {
+        const sku = itemKey(item);
+        if (!String(item.id || item.productId || '').trim()) continue;
+        earliest(firstSku, sku, date);
+        if (!client) continue;
+        earliest(firstClient, client, date);
+        if (!activeClients.has(client) || !activeSkus.has(sku)) continue;
+        const key = pairKey(client, sku);
+        if (!pairs.has(key)) pairs.set(key, {client, sku, item, days: new Map()});
+        const days = pairs.get(key).days;
+        days.set(date, (days.get(date) || 0) + item.qty);
+      }
+    }
+    for (const row of known || []) {
+      const client = String(row.clientId || '');
+      for (const item of aggregateItems(row.items || [])) {
+        const sku = itemKey(item);
+        const map = client ? committed : anonymous;
+        const key = client ? pairKey(client, sku) : sku;
+        map.set(key, (map.get(key) || 0) + item.qty);
+      }
+    }
+    const details = [], items = [];
+    for (const [key, p] of pairs) {
+      const from = Math.max(start, firstClient.get(p.client), firstSku.get(p.sku));
+      let samples = 0, weightSum = 0, sum = 0;
+      for (let d = now - DAY; d >= from; d -= DAY) {
+        if (new Date(d).getUTCDay() !== weekday) continue;
+        const age = (now - d) / DAY;
+        const weight = age <= 28 ? 3 : age <= 56 ? 2 : 1;
+        sum += (p.days.get(d) || 0) * weight;
+        weightSum += weight;
+        samples++;
+      }
+      const sufficient = samples >= minSamples;
+      const expectedQty = sufficient ? Math.round(sum / weightSum) : null;
+      const knownQty = committed.get(key) || 0;
+      const qty = sufficient ? Math.max(0, expectedQty - knownQty) : 0;
+      const detail = {
+        clientId: p.client, sku: p.sku, samples, sufficient,
+        expectedQty, knownQty, qty
+      };
+      details.push(detail);
+      if (qty > 0) items.push({
+        id: String(p.item.id || p.item.productId),
+        variantKey: String(p.item.variantKey || 'standard'),
+        clientId: p.client, qty
+      });
+    }
+    // Unidentified known orders reduce the remaining forecast conservatively.
+    for (const item of items) {
+      const sku = itemKey(item);
+      const used = Math.min(item.qty, anonymous.get(sku) || 0);
+      item.qty -= used;
+      const detail = details.find(d => d.clientId === item.clientId && d.sku === sku);
+      detail.anonymousOffset = used;
+      detail.qty = item.qty;
+      anonymous.set(sku, (anonymous.get(sku) || 0) - used);
+    }
+    return {items: items.filter(item => item.qty > 0), details};
+  }
+
   global.LookinPlanningCore = Object.freeze({
     itemKey, aggregateItems, unitsFromItems, mergeFixedAndActualItems, qtyWithSpare, buildPrepProjection,
-    buildProductionHorizon, forecastAdditionalItems
+    buildProductionHorizon, forecastAdditionalItems, forecastWeightedItems
   });
 })(typeof window !== 'undefined' ? window : globalThis);
