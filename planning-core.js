@@ -111,7 +111,96 @@
     }
     return rows;
   }
+
+  /* Prep V3: dynamic production horizon. */
+  function buildProductionHorizon({
+    today, minutes, dayConfig
+  }) {
+    function addDays(day, offset) {
+      const d = new Date(day + 'T12:00:00Z');
+      d.setUTCDate(d.getUTCDate() + offset);
+      return d.toISOString().slice(0, 10);
+    }
+
+    const dates = [];
+
+    for (let i = minutes < 600 ? 0 : 1;
+         i < 35 && dates.length < 3; i++) {
+      const day = addDays(today, i);
+      const config = dayConfig(day);
+
+      if (config && ['oven','fry','frying','mixed'].includes(config.mode)) {
+        dates.push(day);
+      }
+    }
+
+    const crossesClosedDay =
+      dates.length >= 2 &&
+      addDays(dates[0], 1) !== dates[1];
+
+    return dates.slice(0, crossesClosedDay ? 3 : 2);
+  }
+
+  /* Additional demand, never a production order. */
+  function forecastAdditionalItems({
+    historyDays,
+    knownItems,
+    minSamples = 4
+  }) {
+    const days = Array.isArray(historyDays)
+      ? historyDays : [];
+
+    if (days.length < minSamples) {
+      return {
+        sufficient: false,
+        samples: days.length,
+        items: []
+      };
+    }
+
+    const totals = new Map();
+
+    for (const day of days) {
+      for (const item of aggregateItems(day.items || [])) {
+        const key = itemKey(item);
+        const old = totals.get(key);
+
+        if (old) old.qty += item.qty;
+        else totals.set(key, {...item});
+      }
+    }
+
+    const known = new Map(
+      aggregateItems(knownItems || [])
+        .map(item => [itemKey(item), item.qty])
+    );
+
+    const items = [];
+
+    for (const [key, item] of totals) {
+      const expected = Math.round(item.qty / days.length);
+      const committed = known.get(key) || 0;
+      const qty = Math.max(0, expected - committed);
+
+      if (qty > 0) {
+        items.push({
+          ...item,
+          qty,
+          expectedQty: expected,
+          knownQty: committed
+        });
+      }
+    }
+
+    return {
+      sufficient: true,
+      samples: days.length,
+      items
+    };
+  }
+
   global.LookinPlanningCore = Object.freeze({
-    itemKey, aggregateItems, unitsFromItems, mergeFixedAndActualItems, qtyWithSpare, buildPrepProjection
+    itemKey, aggregateItems, unitsFromItems, mergeFixedAndActualItems, qtyWithSpare, buildPrepProjection,
+    buildProductionHorizon, forecastAdditionalItems
   });
 })(typeof window !== 'undefined' ? window : globalThis);
