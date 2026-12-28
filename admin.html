@@ -779,6 +779,13 @@
 }
 
 .orders-production-split{display:grid;gap:14px;min-width:0}.orders-production-overview{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:12px;color:var(--text3)}.orders-production-overview b{color:var(--text)}.orders-production-day{box-sizing:border-box;min-width:0}
+.orders-dispatch-summary>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;list-style:none}
+.orders-dispatch-summary>summary::-webkit-details-marker{display:none}
+.orders-dispatch-summary>summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--text3);border-bottom:2px solid var(--text3);transform:rotate(45deg);flex:none;margin-right:4px}
+.orders-dispatch-summary[open]>summary::after{transform:rotate(225deg)}
+.orders-dispatch-summary>summary .production-card-meta{display:block}
+.orders-dispatch-summary>summary:focus-visible{outline:2px solid var(--text3);outline-offset:3px}
+.orders-dispatch-summary .production-section{margin-top:12px}
 .orders-shift-note{padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--card,#24150e);font-size:12px;line-height:1.55}.orders-shift-note-heading{font-weight:750;color:var(--text)}.orders-shift-note-detail{margin-top:3px;color:var(--text3);overflow-wrap:anywhere}
 </style>
   <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32-v7.png">
@@ -815,7 +822,7 @@
 }
 </style>
 
-<script src="planning-core.js?v=1"></script>
+<script src="planning-core.js?v=2"></script>
 
 <style>
   /* LOOKIN CLIENT STABLE CHECKBOX VISUAL V3 */
@@ -1383,6 +1390,86 @@ body.stock-compact-active #tab-planning button[onclick^="shiftPlanningWeek("],bo
 
 }
 </style>
+<style>
+.prep-v4{width:100%;min-width:0;padding:8px;box-sizing:border-box;font-size:13px}.prep-v4-context{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin-bottom:12px}.prep-v4-line{display:grid;grid-template-columns:minmax(0,1.7fr) repeat(4,minmax(0,1fr));gap:4px;align-items:center;padding:9px 4px;list-style:none;border-bottom:1px solid var(--border)}.prep-v4-line::-webkit-details-marker{display:none}.prep-v4-line>*:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}.prep-v4-line>b:first-child{overflow-wrap:anywhere}.prep-v4-head{font-size:11px}.prep-v4-section{font-weight:800;padding:8px 4px;background:var(--card2)}.prep-v4-detail{padding:10px 6px;border-bottom:1px solid var(--border);line-height:1.55}.prep-v4-detail>div{margin-bottom:8px}.prep-v4>small{display:block;margin-top:8px}.prep-v4-line small{font-size:10px}.prep-v4 details>summary{cursor:pointer}
+.prep-v4-line.prep-v5-summary{grid-template-columns:minmax(0,1fr) auto 12px;gap:8px;padding:12px 4px}.prep-v5-summary small{display:block;font-weight:400;color:var(--text2);margin-top:3px}.prep-v5-amount{font-size:17px;color:var(--brand);white-space:nowrap}.prep-v5-summary .prep-v6-neutral{color:var(--text2)}.prep-v5-chevron{width:7px;height:7px;border-right:1px solid var(--text2);border-bottom:1px solid var(--text2);transform:rotate(45deg);justify-self:center}.prep-v4 details[open]>.prep-v5-summary .prep-v5-chevron{transform:rotate(225deg)}.prep-v4-detail.prep-v5-detail{background:var(--card2);border:1px solid var(--border);border-radius:8px;margin:6px 0 10px;padding:9px 7px}.prep-v5-date-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;align-items:center;font-size:12px;font-variant-numeric:tabular-nums;padding:6px 0;border-bottom:1px solid var(--border)}.prep-v5-date-row>*:not(:first-child){text-align:right}.prep-v5-date-row>b:last-child{color:var(--brand)}.prep-v5-head{font-size:10px;color:var(--text2)}.prep-v5-notes{font-size:11px;color:var(--text2);padding:0 0 6px}.prep-v5-total{display:flex;justify-content:space-between;align-items:center;gap:8px;padding-top:8px;border-top:1px solid var(--border)}.prep-v5-total>b:last-child{color:var(--brand);font-size:18px}.prep-v5-ready>button{width:100%;margin-top:4px}.prep-v5-ready [data-prep-ready-form] label{display:block;margin-bottom:8px}.prep-v5-ready [data-prep-ready-form] input{max-width:100%;box-sizing:border-box}
+
+</style>
+<style id="lookin-courier-style">
+#courier-modal.open{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:12px;box-sizing:border-box;overflow:hidden}
+#courier-modal .courier-modal{position:relative;inset:auto;transform:none;margin:0;width:min(960px,100%);max-width:960px;max-height:calc(100dvh - 24px);overflow-y:auto;box-sizing:border-box}
+#courier-modal .courier-sticky-title{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--surface,#21160f);padding:8px 0;margin-top:0}
+#courier-modal [hidden]{display:none!important}
+#courier-modal .courier-toolbar{display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin:10px 0}
+#courier-modal .courier-toolbar>label{flex:1;min-width:120px}
+#courier-modal label>span,.courier-hours>span{display:block;font-size:11px;color:var(--text3);margin-bottom:4px}
+#courier-modal .courier-muted{color:var(--text3);font-size:12px;line-height:1.4;margin:8px 0}
+#courier-modal .courier-entry{display:grid;grid-template-columns:minmax(155px,1.3fr) minmax(90px,.8fr) minmax(100px,.8fr) minmax(65px,.5fr) minmax(120px,1fr);align-items:start;gap:10px;padding:12px 0;border-bottom:1px solid var(--border,#8884);font-size:12px}
+#courier-modal .courier-entry>*{min-width:0}
+#courier-modal .courier-entry input:not([type=checkbox]),#courier-modal textarea{font-size:13px;width:100%;min-width:0;padding:7px}
+#courier-modal .courier-check{display:flex;align-items:center;gap:7px;margin:0 0 5px;font-weight:600;cursor:pointer}
+#courier-modal .courier-check input{width:16px!important;height:16px;flex:none;accent-color:#2e6b3e;appearance:auto!important;-webkit-appearance:checkbox!important}
+#courier-modal .courier-identity{line-height:1.35;overflow-wrap:anywhere}
+#courier-modal .courier-identity small{display:block;color:var(--text3);margin-top:3px}
+#courier-modal .courier-caution{color:#b87335!important}
+#courier-modal pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--border,#8884);padding:10px;font:inherit;font-size:12px;line-height:1.5;border-radius:8px;max-height:360px;overflow:auto}
+#cm-working-hours{display:grid;gap:5px;margin:8px 0}
+#cm-working-hours .courier-hour-row{display:grid;grid-template-columns:42px minmax(0,1fr);align-items:center;gap:8px}
+#cm-working-hours input{font-size:13px;padding:6px 8px;min-width:0}
+#cm-working-hours-source{font-size:11px;color:var(--text3);line-height:1.4}
+#cm-working-hours-source a{color:inherit;text-decoration:underline}
+@media(max-width:680px){#courier-modal .courier-entry{grid-template-columns:1fr 1fr;gap:8px}#courier-modal .courier-identity,#courier-modal .courier-note{grid-column:1/-1}#courier-modal .courier-flags{display:flex;align-items:center;gap:8px;grid-column:1/-1}#courier-modal .courier-flags>label:last-child{flex:1;max-width:130px}#courier-modal .courier-modal{max-height:calc(100dvh - 24px)}}
+</style>
+<style id="admin-strategy-dark-theme">
+html.dark {
+  color-scheme:dark;
+  --brand:#8BD8B9;--brand-dk:#75C8AA;--brand-lt:#223D37;--brand-mid:#83CBB0;
+  --green:#83CBB0;--green-lt:#203B34;
+  --text:#EDF4F3;--text2:#C2CDCF;--text3:#A5B5B8;
+  --bg:#111719;--bg2:#151D20;--bgc:#192125;
+  --bdr:#35434A;--bdr2:#2B373D;--surface:var(--bgc);
+  --sh:0 4px 16px rgba(0,0,0,.14);
+}
+html.dark #admin-main .app-header {background:#1B292B;color:var(--text);border-bottom-color:var(--bdr);}
+html.dark #admin-main .app-header h1 {color:var(--brand);}
+html.dark #admin-main .app-header .btn-ghost {color:var(--text2);border-color:var(--bdr);}
+html.dark #admin-main .app-header .btn-ghost:hover {background:var(--brand-lt);}
+html.dark .btn-primary,html.dark .btn-green {background:#285448;color:#EDF4F3;}
+html.dark .btn-primary:hover,html.dark .btn-green:hover {background:#34685A;}
+html.dark .btn-outline {color:var(--brand);border-color:#527D70;}
+html.dark .btn-outline:hover {background:var(--brand-lt);}
+html.dark input:focus,html.dark select:focus,html.dark textarea:focus {border-color:var(--brand);box-shadow:0 0 0 3px rgba(139,216,185,.12);}
+html.dark .toggle input:checked+.toggle-slider {background:#527D70;}
+html.dark .font-opt.active {border-color:var(--brand);background:var(--brand-lt);color:var(--brand);}
+html.dark .badge-confirmed {color:var(--brand);}
+html.dark #courier-modal .courier-check input {accent-color:#83CBB0;}
+html.dark #courier-modal .courier-caution {color:#E2B079!important;}
+</style>
+
+<style id="stock-readiness-ui">
+#planning-stock-content{--stock-accent:#315f91;--stock-tint:#edf4fa;--stock-border:#a4bed3}
+html.dark #planning-stock-content{--stock-accent:#91b9df;--stock-tint:#1c2933;--stock-border:#435c70}
+#planning-mode-stock.active{color:#315f91;background:#edf4fa}html.dark #planning-mode-stock.active{color:#91b9df;background:#1c2933}
+#planning-stock-content .stock-section{background:var(--stock-tint);border-radius:6px;padding:8px;display:flex;justify-content:space-between;align-items:center;font-size:12px}
+#planning-stock-content .stock-section small{color:var(--stock-accent);font-size:10px;font-weight:700}
+#planning-stock-content .stock-compact-row{padding:0;border-top:0;border-bottom:1px solid var(--bdr)}
+#planning-stock-content .stock-compact-row>summary{list-style:none;display:grid;grid-template-columns:minmax(0,1fr) auto 12px;gap:8px;align-items:center;padding:11px 4px;line-height:1.35}
+#planning-stock-content summary::-webkit-details-marker{display:none}
+#planning-stock-content .stock-chevron{width:7px;height:7px;border-right:1px solid var(--text2);border-bottom:1px solid var(--text2);transform:rotate(45deg);justify-self:center}
+#planning-stock-content details[open]>summary>.stock-chevron{transform:rotate(225deg)}
+#planning-stock-content .stock-amount{font-size:16px;white-space:nowrap;color:var(--text2);font-variant-numeric:tabular-nums}
+#planning-stock-content .stock-positive{color:var(--stock-accent)}
+#planning-stock-content .stock-compact-body{padding:9px 7px;margin:0 0 8px;background:var(--stock-tint);border:1px solid var(--stock-border);border-radius:8px}
+#planning-stock-content .stock-lot-row{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.4fr) auto;gap:5px;align-items:center;padding:8px 0;border-bottom:1px solid var(--bdr);font-size:12px;font-variant-numeric:tabular-nums}
+#planning-stock-content .stock-lot-head{font-size:10px;color:var(--text2)}
+#planning-stock-content .stock-compact-actions>button{flex:1;min-width:0}
+html.dark #planning-stock-content .btn-outline{color:var(--stock-accent);border-color:var(--stock-border)}
+html.dark #planning-stock-content .btn-primary{background:#304d64;color:#edf4f3}
+#planning-stock-content .stock-expired>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;list-style:none;cursor:pointer;padding:9px 0;color:#a94c37}
+html.dark #planning-stock-content .stock-expired>summary{color:#e2a38e}
+#planning-stock-content .stock-unknown{display:block;color:var(--text2);font-size:10px;font-weight:400;margin-top:3px}
+</style>
+
 </head>
 <body>
 
@@ -1425,7 +1512,7 @@ body.stock-compact-active #tab-planning button[onclick^="shiftPlanningWeek("],bo
 
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <select id="order-filter" style="width:auto;padding:6px 10px;font-size:13px">
-          <option value="">All statuses</option>
+          <option value="">All except cancelled</option>
           <option value="new">🟡 New</option>
           <option value="confirmed">🟢 Confirmed</option>
           <option value="done">✅ Done</option>
@@ -1445,6 +1532,7 @@ body.stock-compact-active #tab-planning button[onclick^="shiftPlanningWeek("],bo
       </div>
     </div>
 
+    <div style="padding:0 16px 8px;display:flex;justify-content:flex-end"><button type="button" class="btn btn-outline btn-sm" onclick="adminOpenCourierList()">Courier list</button></div>
     <div id="production-summary" style="padding:4px 16px 12px"></div>
 
 
@@ -1551,7 +1639,7 @@ body.stock-compact-active #tab-planning button[onclick^="shiftPlanningWeek("],bo
   <div id="tab-clients" class="admin-section">
     <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 16px 10px">
       <span style="font-size:12px;color:var(--text3);font-weight:700;text-transform:uppercase;letter-spacing:.5px">Clients</span>
-      <button class="btn btn-primary btn-sm" onclick="openClientModal()">+ Add client</button>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button type="button" id="courier-import-hours" class="btn btn-outline btn-sm" onclick="adminImportWorkingHours()">Import working hours</button><button type="button" class="btn btn-outline btn-sm" id="courier-import-names" onclick="adminImportCommercialNames()">Import commercial names</button><button class="btn btn-primary btn-sm" onclick="openClientModal()">+ Add client</button></div>
     </div>
     <div class="clients-list" id="clients-list"></div>
   </div>
@@ -1977,6 +2065,7 @@ body.stock-compact-active #tab-planning button[onclick^="shiftPlanningWeek("],bo
     <div class="form-group"><label>Login *</label><input type="text" id="cm-login" placeholder="client1" autocapitalize="none"></div>
     <div class="form-group"><label>Password *</label><input type="text" id="cm-pass" placeholder="pass1"></div>
     <div class="form-group"><label>Name / company</label><input type="text" id="cm-name" placeholder="ООО Рога и Копыта"></div>
+    <div class="form-group"><label>Commercial name</label><input type="text" id="cm-commercial-name" placeholder="Optional"></div>
     <div class="form-grid">
       <div class="form-group"><label>Phone</label><input type="tel" id="cm-phone" placeholder="+34 600 000 000"></div>
       <!-- Preferred language temporarily disabled.
@@ -2007,6 +2096,13 @@ body.stock-compact-active #tab-planning button[onclick^="shiftPlanningWeek("],bo
       <input type="number" id="cm-delivery-fee" step="0.01" min="0" placeholder="Default from settings">
       <div style="font-size:12px;color:var(--text3);margin-top:4px">Leave empty to use default delivery fee</div>
     </div>
+    <details class="form-group" id="cm-working-hours-details">
+      <summary style="cursor:pointer;font-weight:600">Working hours</summary>
+      <div id="cm-working-hours"></div>
+      <small style="color:var(--text3)">Use Cerrado for closed days; leave unknown days blank.</small>
+      <div id="cm-working-hours-source"></div>
+    </details>
+
     <div class="form-group"><label>Delivery notes</label><textarea id="cm-delivery-notes" rows="2" placeholder="Entrance, schedule, delivery conditions..."></textarea></div>
     <div class="form-group"><label>Datos para factura / реквизиты</label><textarea id="cm-invoice" rows="3" placeholder="Company name, CIF/NIF, billing address..."></textarea></div>
 
@@ -2183,12 +2279,47 @@ body.stock-compact-active #tab-planning button[onclick^="shiftPlanningWeek("],bo
   </div>
 </div>
 
+<!-- LOOKIN COURIER LIST MODAL V1 -->
+<div class="modal-overlay" id="courier-modal" onclick="if(event.target===this)closeModal('courier-modal')">
+  <div class="modal courier-modal">
+    <div class="modal-title courier-sticky-title"><span>Courier list</span><button type="button" class="btn btn-outline btn-sm" aria-label="Close Courier list" onclick="closeModal('courier-modal')">Close</button></div>
+    <div class="courier-toolbar">
+      <label><span>Dispatch date</span><input id="courier-date" type="date" onchange="adminCourierChangeDate()"></label>
+      <label><span>Pickup from us</span><input id="courier-pickup" type="time"></label>
+      <button type="button" class="btn btn-outline btn-sm" onclick="adminCourierRefresh()">Refresh</button>
+    </div>
+    <div id="courier-status" role="status" class="courier-muted"></div>
+    <div id="courier-sent" class="courier-muted"></div>
+    <div class="courier-toolbar">
+      <button type="button" class="btn btn-outline btn-sm" onclick="adminCourierSelect(true)">Select all</button>
+      <button type="button" class="btn btn-outline btn-sm" onclick="adminCourierSelect(false)">Clear selection</button>
+    </div>
+    <div id="courier-rows"></div>
+    <div class="courier-toolbar">
+      <button type="button" id="courier-prepare" class="btn btn-primary" onclick="adminCourierPreview()">Preview</button>
+      <button type="button" class="btn btn-outline" onclick="closeModal('courier-modal')">Close</button>
+    </div>
+    <pre id="courier-preview" hidden></pre>
+    <div id="courier-export" hidden>
+      <div class="courier-toolbar">
+        <button type="button" class="btn btn-outline btn-sm" onclick="adminCourierCopy()">Copy</button>
+        <button type="button" class="btn btn-primary btn-sm" onclick="adminCourierWhatsApp()">WhatsApp</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="adminCourierPDF()">PDF / Print</button>
+      </div>
+      <div class="courier-toolbar">
+        <button type="button" class="btn btn-outline btn-sm" onclick="adminCourierMarkSent()">Mark sent</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="adminCourierClearSent()">Clear saved copy</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div id="toast" class="toast"></div>
 <script src="i18n.js"></script>
 <script src="core.js"></script>
 <script type="module">
 import { fbMutateProductionStock, fbGetSettings, fbSaveSettings, fbGetCatalog, fbSaveProduct, fbDeleteProduct,
-         fbGetOrders, fbCreateOrderIfAbsent, fbUpdateOrder, fbDeleteOrder, fbListenOrders,
+         fbGetOrders, fbCreateOrderIfAbsent, fbUpdateOrder, fbCompleteDispatch, fbDeleteOrder, fbListenOrders,
          fbGetClients, fbSaveClient, fbDeleteClient,
          fbGetProductionRoute, fbSaveProductionRoute } from './firebase.js';
 
@@ -4535,9 +4666,10 @@ function adminRenderStock() {
   const el=document.getElementById('planning-stock-content');if(!el)return;
   const expandedRows = new Set(
     [...el.querySelectorAll('[data-stock-row][open]')]
-      .map(row => JSON.stringify([row.dataset.group, row.dataset.key]))
+      .map(row => JSON.stringify([row.dataset.group, row.dataset.key, row.dataset.stockSection]))
   );
 
+  const expiredOpen=!!el.querySelector('.stock-expired[open]');
   const scrollPositions = [];
   for (let node = el; node; node = node.parentElement) {
     scrollPositions.push([node, node.scrollTop, node.scrollLeft]);
@@ -4551,25 +4683,32 @@ function adminRenderStock() {
   const missing=(_catalog||[]).filter(p=>p.available!==false&&!p.fillingKey&&(p.variants||[]).some(v=>Number(v.fillingWeightG)>0));
   const now=Date.now();
   const fmt=v=>v&&Number.isFinite(Date.parse(v))?new Date(v).toLocaleString('en-GB',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'}):'Unknown';
-  const left=v=>{const ms=Date.parse(v)-now;if(!Number.isFinite(ms))return 'Expiry unknown';if(ms<=0)return 'Expired';if(ms<3600000)return '< 1 h left';if(ms<86400000)return Math.floor(ms/3600000)+' h left';return Math.floor(ms/86400000)+' d '+Math.floor(ms%86400000/3600000)+' h left';};
-  const row=(group,key,label)=>{
+  const entries=[{group:'dough',key:'brioche',label:'Masa brioche'},{group:'dough',key:'levadura',label:'Masa de levadura'},...fillings.map(x=>({group:'fillings',key:x.key,label:x.label}))];
+  const weight=n=>n>=1000?Number((n/1000).toFixed(3))+' kg':n+' g';
+  const row=({group,key,label},expired=false)=>{
     const item=stock[group]?.[key]||{}, lots=adminStockLots(item), totals=adminStockTotals(item,now);
     const lives=group==='fillings'?adminStockLives(key):[adminDoughShelfLifeHours(key)].filter(Boolean);
     const life=lives.length===1?lives[0]:null;
-    const next=lots.filter(x=>Number(x.grams)>0&&Date.parse(x.expiresAt)>now).sort((a,b)=>Date.parse(a.expiresAt)-Date.parse(b.expiresAt))[0];
-    const status=item.grams==null&&!Array.isArray(item.lots)?'Not recorded':totals.available+' g';
-    const details=lots.map((x,index)=>`<div class="stock-compact-line"><span><b>${adminEscape(String(x.grams))} g</b> · Use by: ${adminEscape(fmt(x.expiresAt))}</span><small>${adminEscape(left(x.expiresAt))}</small><button type="button" class="btn btn-sm btn-outline" data-lot="${adminEscape(JSON.stringify(x))}" onclick="adminStockOpenForm(this,'adjust',${index})">Adjust</button></div>`).join('');
-    return `<details data-stock-row data-group="${group}" data-key="${adminEscape(key)}" data-life="${life||''}" data-has-life="${life?'1':'0'}" class="stock-compact-row">
-      <summary><span class="stock-compact-summary"><b>${adminEscape(label)}</b><span class="stock-compact-meta">${next?adminEscape(left(next.expiresAt)):''}${totals.unknown?' · '+totals.unknown+' g expiry unknown':''}${totals.expired?' · <span style="color:#e77b70">'+totals.expired+' g expired</span>':''}</span><b>${status}</b></span></summary>
-      <div class="stock-compact-body"><small>${life?life+' h shelf life':lives.length>1?'Conflicting shelf life':'Shelf life not configured'}</small>${details||'<div><small>No recorded additions</small></div>'}
-      <div class="stock-compact-actions"><button type="button" class="btn btn-sm btn-outline" onclick="adminStockOpenForm(this,'add')">+ Add stock</button>${totals.expired?'<button type="button" class="btn btn-sm btn-outline" onclick="adminStockOpenForm(this,\'discard\')">Discard expired</button>':''}</div>
+    const recorded=item.grams!=null||Array.isArray(item.lots);
+    const status=expired?weight(totals.expired):recorded?weight(totals.available):'—';
+    const details=lots.map((x,index)=>{
+      const end=Date.parse(x.expiresAt), isExpired=Number.isFinite(end)&&end<=now;
+      if(!(Number(x.grams)>0)||isExpired!==expired)return '';
+      return `<div class="stock-lot-row"><b>${adminEscape(weight(Number(x.grams)))}</b><span>${adminEscape(fmt(x.expiresAt))}</span><button type="button" class="btn btn-sm btn-outline" data-lot="${adminEscape(JSON.stringify(x))}" onclick="adminStockOpenForm(this,'adjust',${index})">Adjust</button></div>`;
+    }).join('');
+    return `<details data-stock-row data-stock-section="${expired?'expired':'available'}" data-group="${group}" data-key="${adminEscape(key)}" data-life="${life||''}" data-has-life="${life?'1':'0'}" class="stock-compact-row">
+      <summary><b>${adminEscape(label)}${!expired&&totals.unknown?`<small class="stock-unknown">${weight(totals.unknown)} · expiry unknown</small>`:''}</b><b class="stock-amount${!expired&&totals.available>0?' stock-positive':''}">${status}</b><span class="stock-chevron" aria-hidden="true"></span></summary>
+      <div class="stock-compact-body">${details?'<div class="stock-lot-row stock-lot-head"><span>Quantity</span><span>Use by</span><span></span></div>'+details:''}
+      <div class="stock-compact-actions">${expired?`<button type="button" class="btn btn-sm btn-outline" onclick="adminStockOpenForm(this,'discard')">Discard expired</button>`:`<button type="button" class="btn btn-sm btn-outline" onclick="adminStockOpenForm(this,'add')">+ Add stock</button>`}</div>
       <div data-stock-form hidden class="stock-compact-form"><b data-stock-form-title></b><input type="hidden" data-action value="add"><div data-stock-fields><div class="stock-compact-fields"><label>Quantity, g<input data-grams type="number" min="0" step="1" placeholder="grams"></label></div><div data-date-fields><div class="stock-compact-fields"><label>Prepared / opened at<input data-prepared type="datetime-local" onchange="adminStockPreview(this)"></label></div><details data-override><summary>Override expiry date</summary><input data-expiry type="datetime-local" aria-label="Use by" onchange="adminStockPreview(this)"></details><small data-stock-preview></small></div></div><div class="stock-compact-actions"><button type="button" class="btn btn-sm btn-primary" onclick="adminSaveStockV2(this)">Save</button><button type="button" class="btn btn-sm btn-outline" onclick="this.closest('[data-stock-form]').hidden=true">Cancel</button></div></div></div></details>`;
   };
-  el.innerHTML='<div class="info-box"><b>Dough</b>'+row('dough','brioche','Masa brioche')+row('dough','levadura','Masa de levadura')+'</div><div class="info-box" style="margin-top:8px"><b>Fillings</b>'+fillings.map(x=>row('fillings',x.key,x.label)).join('')+(missing.length?'<p style="font-size:12px">Unassigned fillings: '+missing.map(p=>adminEscape(p.internalName||p.name_es||p.name||p.id)).join(' · ')+'</p>':'')+'</div>';
+  const expiredEntries=entries.filter(x=>adminStockTotals(stock[x.group]?.[x.key],now).expired>0);
+  const section=(label,group)=>`<div class="info-box" style="margin-bottom:8px"><div class="stock-section"><b>${label}</b><small>IN STOCK</small></div>${entries.filter(x=>x.group===group).map(x=>row(x)).join('')}</div>`;
+  el.innerHTML=section('Dough','dough')+section('Fillings','fillings')+`<small style="display:block;color:var(--text2);font-size:11px">— Stock not recorded</small>`+(expiredEntries.length?`<details class="stock-expired" ${expiredOpen?'open':''}><summary><b>Expired stock (${expiredEntries.length})</b><span class="stock-chevron" aria-hidden="true"></span></summary>${expiredEntries.map(x=>row(x,true)).join('')}</details>`:'')+(missing.length?'<p style="font-size:12px">Unassigned fillings: '+missing.map(p=>adminEscape(p.internalName||p.name_es||p.name||p.id)).join(' · ')+'</p>':'');
 
   el.querySelectorAll('[data-stock-row]').forEach(row => {
     row.open = expandedRows.has(
-      JSON.stringify([row.dataset.group, row.dataset.key])
+      JSON.stringify([row.dataset.group, row.dataset.key, row.dataset.stockSection])
     );
   });
 
@@ -4945,62 +5084,48 @@ window.adminPreviewPrepForecast = () => {
   return result;
 };
 
-function adminPrepProjectionForWeek(weekStart,weekEnd) {
-  const now=Date.now(), today=adminDateOnlyKey(new Date(now));
-  const stock=adminStockSnapshot(getSettings());
-  const catalog=new Map((_catalog||[]).map(p=>[String(p.id),p]));
-  const lots=[], demands=[], warnings=new Set();
-  const time=(day,hour)=>Date.parse(day+'T'+hour+':00');
-  for(const [group,kind] of [['dough','dough'],['fillings','filling']]) {
-    for(const [key,item] of Object.entries(stock[group]||{})) {
-      for(const lot of adminStockLots(item)) lots.push({kind,key,grams:Number(lot.grams),preparedAt:Date.parse(lot.preparedAt),expiresAt:Date.parse(lot.expiresAt)});
-    }
+function adminPrepTodaySnapshot(now=new Date()) {
+  const settings=getSettings(), stock=adminStockSnapshot(settings);
+  const today=adminDateOnlyKey(now);
+  const catalog=new Map((_catalog||[]).map(p=>[String(p.id),p])), core=window.LookinPlanningCore;
+  const dates=core.buildProductionHorizon({today,minutes:now.getHours()*60+now.getMinutes(),dayConfig:adminProductionDayConfig});
+  const warnings=new Set(), lots=[], demands=[];
+  const ingredients=[...['brioche','levadura'].map(key=>({kind:'dough',key,label:key==='brioche'?'Masa brioche':'Masa de levadura',lifeHours:adminDoughShelfLifeHours(key,settings)})),...adminVisibleFillings().map(x=>({kind:'filling',key:x.key,label:x.label,lifeHours:adminStockLives(x.key).length===1?adminStockLives(x.key)[0]:null}))];
+  for(const x of ingredients){
+    const entry=stock[x.kind==='dough'?'dough':'fillings']?.[x.key]||{};
+    x.recorded=entry.grams!=null||Array.isArray(entry.lots);
+    for(const l of adminStockLots(entry))lots.push({kind:x.kind,key:x.key,grams:Number(l.grams),preparedAt:Date.parse(l.preparedAt),expiresAt:Date.parse(l.expiresAt)});
   }
-  const end=adminAddDateDays(weekEnd,7);
-  if(end<today)return {rows:[],warnings:['Past dates: historical Prep is not available yet.'],today};
-  const add=(kind,key,label,grams,mode,life,day)=>{
-    if(!Number.isFinite(grams)||grams<=0)return;
-    const useAt=time(day,'12:00');
-    const planned=mode==='none'||mode==='unset'?null:adminPrepDateForMode(day,mode);
-    const plannedAt=planned?time(planned,'09:00'):NaN;
-    const prepAt=Number.isFinite(plannedAt)?Math.max(plannedAt,now):NaN;
-    const prepDay=Number.isFinite(prepAt)?adminDateOnlyKey(new Date(prepAt)):day;
-    demands.push({kind,key,label,grams,useAt,prepAt,prepDay,targetDate:day,lifeHours:life,mode,overdue:Number.isFinite(plannedAt)&&plannedAt<now});
-  };
-  // Start at today's stock snapshot, not the visible week boundary.
-  // Today's production is not allocated: no reliable actual completion data yet.
-  let day=adminAddDateDays(today,1);
-  for(let guard=0;day<=end;guard++,day=adminAddDateDays(day,1)) {
-    if(guard>=90)throw new Error('Prep forecast limited to 90 days');
-    const plan=adminBuildProductionDayPlan(day);
-    if(plan.pendingAssortment>0)warnings.add(day+': assortment not yet specified');
-    for(const item of plan.plannedItems||[]) {
-      const p=catalog.get(String(item.id||item.productId||''));
-      if(!p||!adminVariantForProductionItem(p,item)){warnings.add(day+': missing product / variant');continue;}
-      const qty=adminProductionQtyWithSpare(p,item,Number(item.qty||0));
-      const key=adminProductProductionMode(p)==='fry'?'levadura':'brioche';
-      const dg=Number(adminProductionDoughPerPiece(item,catalog));
-      if(dg>0)add('dough',key,key==='brioche'?'Masa brioche':'Masa de levadura',dg*qty,adminProductDoughPrepMode(p),adminDoughShelfLifeHours(key),day);
-      else warnings.add(day+': dough weight missing for '+(p.internalName||p.name||p.id));
-      const fg=Number(adminProductionFillingPerPiece(item,catalog));
-      if(fg>0){
-        if(!p.fillingKey){warnings.add(day+': filling not assigned for '+(p.internalName||p.name||p.id));continue;}
-        const lives=adminStockLives(p.fillingKey);
-        add('filling',p.fillingKey,adminFillingLabel(p.fillingKey,p.fillingLabel),fg*qty,adminProductFillingPrepMode(p),lives.length===1?lives[0]:null,day);
+  const ingredientMap=new Map(ingredients.map(x=>[JSON.stringify([x.kind,x.key]),x]));
+  for(const date of dates){
+    const plan=adminBuildProductionDayPlan(date);
+    const day={date,knownItems:plan.plannedItems||[]};
+    if(plan.pendingAssortment>0)warnings.add(day.date+': assortment not yet specified');
+    for(const [source,items] of [['orders',day.knownItems]]){
+      for(const item of core.aggregateItems(items)){
+        const p=catalog.get(String(item.id||item.productId||''));
+        const v=p&&getProductVariants(p).find(x=>String(x.key||'standard')===String(item.variantKey||'standard'));
+        if(!p||!v){warnings.add(day.date+': missing product / variant '+core.itemKey(item));continue;}
+        const qty=adminProductionQtyWithSpare(p,item,item.qty)-adminProductionQtyWithSpare(p,item,0);
+        const add=(kind,key,grams,mode)=>{
+          const ingredient=ingredientMap.get(JSON.stringify([kind,key]));
+          if(!ingredient){warnings.add(day.date+': '+kind+' not assigned for '+(p.internalName||p.name||p.id));return;}
+          if(!Number.isFinite(grams)||grams<=0)return;
+          demands.push({kind,key,date:day.date,useAt:Date.parse(day.date+'T10:00:00'),source,grams,mode,lifeHours:ingredient.lifeHours});
+        };
+        const dg=Number(adminProductionDoughPerPiece(item,catalog)), fg=Number(adminProductionFillingPerPiece(item,catalog));
+        const key=adminProductProductionMode(p)==='fry'?'levadura':'brioche';
+        if(dg>0)add('dough',key,dg*qty,adminProductDoughPrepMode(p));else warnings.add(day.date+': missing dough norm '+p.id);
+        if(fg>0)add('filling',p.fillingKey,fg*qty,adminProductFillingPrepMode(p));
       }
     }
   }
-  // Conflicting prep schedules for a shared ingredient must be resolved explicitly.
-  const groups=new Map();
-  for(const d of demands){const k=JSON.stringify([d.kind,d.key,d.useAt]);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(d);}
-  const invalid=new Set();
-  for(const g of groups.values())if(g.some(d=>!Object.is(d.prepAt,g[0].prepAt)||d.lifeHours!==g[0].lifeHours||d.mode!==g[0].mode)){
-    invalid.add(JSON.stringify([g[0].kind,g[0].key]));warnings.add('Conflicting prep settings: '+g[0].label+' (excluded from forecast)');
-  }
-  const valid=[...groups.values()].filter(g=>!invalid.has(JSON.stringify([g[0].kind,g[0].key]))).map(g=>({...g[0],grams:g.reduce((n,d)=>n+d.grams,0)}));
-  const rows=window.LookinPlanningCore.buildPrepProjection({now,demands:valid,lots,reserveGrams:ADMIN_DOUGH_RESERVE_G});
-  return {rows,warnings:[...warnings],today};
+  const rows=core.buildTodayPrep({now:now.getTime(),today,ingredients,demands,lots});
+  return {today,dates,rows,warnings:[...warnings]};
 }
+window.adminPreviewTodayPrep=()=>{
+  const r=adminPrepTodaySnapshot();console.table(r.rows.map(({label,orders,forecast,stock,prep,later,add})=>({label,orders,forecast,stock,prep,later,add})));return r;
+};
 let adminPrepReadySaving=false;
 const adminPrepReadyRows=new Map();
 function adminPrepTaskKey(r){return [r.kind,r.key,r.targetDate].join('|');}
@@ -5055,226 +5180,31 @@ window.adminPrepConfirmReady=async button=>{
 };
 function adminRenderPrepWeek(grid,start,end){
   adminPrepReadyRows.clear();
-  const expanded=new Set([...grid.querySelectorAll('[data-prep-day]')].filter(x=>x.querySelector('.lookin-prep-detail')?.open).map(x=>x.dataset.prepDay));
-  let projection;
-  try{projection=adminPrepProjectionForWeek(start,end);}catch(e){grid.innerHTML='<div class="info-box">'+adminEscape(e.message)+'</div>';return;}
-  const days=Array.from({length:7},(_,i)=>adminAddDateDays(start,i));
-  if(!days.includes(adminPrepSelectedDay))adminPrepSelectedDay=days.includes(projection.today)?projection.today:days[0];
-  const esc=adminEscape, weight=n=>esc(adminProductionWeightText(n)||'0 g');
-  const issues={'no-prep':'Stock shortage / replenish','prep-overdue':'Preparation overdue','prep-after-use':'Preparation after use','shelf-life-unknown':'Shelf life not configured','expires-before-use':'Expires before production'};
-  const history=Object.values(getSettings()?.prepCompletions||{}).flat();
-  const cards=days.map(day=>{
-
-    const readyRows = history.filter(x => x.prepDay === day);
-
-    const ready = readyRows.length ? `
-      <details class="prep-secondary">
-        <summary>Ready (${readyRows.length})</summary>
-        ${readyRows.map(x => `
-          <div class="lookin-prep-line">
-            <div>
-              <b>${esc(x.label)}</b>
-              <details class="prep-info">
-                <summary>Details</summary>
-                <small>Production: ${esc(adminPlanningShortDate(x.targetDate))}</small>
-              </details>
-            </div>
-            <div class="prep-quantity">
-              <b>Ready · ${weight(x.grams)}</b>
-            </div>
-          </div>
-        `).join('')}
-      </details>` : '';
-    const rows=projection.rows.filter(r=>r.prepDay===day);
-
-    const activeRows = rows.filter(r => r.make > 0 || r.issue);
-    const coveredRows = rows.filter(r => !(r.make > 0) && !r.issue);
-
-    const prepCount = activeRows.filter(r => r.make > 0 && !r.issue).length;
-    const issueCount = activeRows.filter(r => r.issue).length;
-    const doughCount = activeRows.filter(r => r.kind === 'dough').length;
-    const fillingCount = activeRows.filter(r => r.kind === 'filling').length;
-
-    const summary = `
-      <div class="prep-week-count">${activeRows.length}</div>
-      <small>${activeRows.length === 1 ? 'Task' : 'Tasks'}</small>
-
-      ${doughCount ? `<small>Dough · ${doughCount}</small>` : ''}
-      ${fillingCount ? `<small>Fillings · ${fillingCount}</small>` : ''}
-      ${prepCount ? `<small>To prepare · ${prepCount}</small>` : ''}
-      ${issueCount ? `<small class="prep-warning">Shortages / issues · ${issueCount}</small>` : ''}
-      ${readyRows.length ? `<small>Ready · ${readyRows.length}</small>` : ''}
-      ${!activeRows.length ? '<small>No prep tasks</small>' : ''}
-    `;
-
-    const renderRow = (r, group) => {
-      const siblings = group.filter(x =>
-        x.kind === r.kind && x.key === r.key
-      );
-
-      const batch = siblings.length > 1
-        ? `<small>Batch ${siblings.indexOf(r) + 1}/${siblings.length}</small>`
-        : '';
-
-      return `
-        <div class="lookin-prep-line">
-          <div>
-            <b class="prep-item-name">${esc(r.label)}</b>
-            ${batch}
-
-            ${r.reserveTarget
-              ? `<small>Reserve target: ${weight(r.reserveTarget)}</small>`
-              : ''}
-
-            <details class="prep-info">
-              <summary>Details</summary>
-              <small>Production: ${esc(adminPlanningWeekday(r.targetDate))} ${esc(adminPlanningShortDate(r.targetDate))}</small>
-              <small>Required: ${weight(r.required)}</small>
-              ${r.actualUsed
-                ? `<small>Stock: ${weight(r.actualUsed)}</small>`
-                : ''}
-              ${r.projectedUsed
-                ? `<small>Planned stock: ${weight(r.projectedUsed)}</small>`
-                : ''}
-            </details>
-          </div>
-
-          <div class="prep-quantity">
-            ${r.issue
-              ? `<small class="prep-warning">${esc(issues[r.issue] || r.issue)}</small>
-                 <b>${weight(r.deficit + (r.reserveDeficit || 0))}</b>`
-              : r.make > 0
-                ? `<small>To prepare</small><b>${weight(r.make)}</b>`
-                : '<b class="prep-covered-label">Covered</b>'}
-          </div>
-
-          ${adminPrepReadyButton(r,esc)}
-        </div>`;
-    };
-
-    const detail = `
-      ${activeRows.some(r => r.overdue && r.deficit)
-        ? '<div class="prep-day-warning">Scheduled preparation time has passed.</div>'
-        : ''}
-
-      ${['dough','filling'].map(kind => {
-        const group = activeRows.filter(r => r.kind === kind);
-        if (!group.length) return '';
-
-        return `
-          <h4>${kind === 'dough' ? 'Dough' : 'Fillings'}</h4>
-          ${group.map(r => renderRow(r,group)).join('')}
-        `;
-      }).join('')}
-
-      ${!activeRows.length
-        ? '<div class="prep-empty">No preparation tasks</div>'
-        : ''}
-
-      ${coveredRows.length ? `
-        <details class="prep-secondary">
-          <summary>Covered by stock (${coveredRows.length})</summary>
-          ${coveredRows.map(r => renderRow(r,coveredRows)).join('')}
-        </details>` : ''}
-    `;
-
-    const isOpen = [...expanded][0] === day;
-
-    const dayLabel =
-      `${esc(adminPlanningWeekday(day))} · ${esc(adminPlanningShortDate(day))}`;
-
-    return `
-      <article data-prep-day="${esc(day)}"
-        class="lookin-prep-day">
-
-        <div class="prep-week-card">
-          <b class="prep-day-title">${dayLabel}</b>
-
-          <div class="lookin-prep-summary">
-            ${summary}
-          </div>
-
-          <button type="button"
-            class="btn btn-sm btn-outline prep-open-day"
-            aria-expanded="${isOpen}"
-            onclick="
-              const card=this.closest('[data-prep-day]');
-              const panel=card.querySelector('.lookin-prep-detail');
-              const root=card.closest('.lookin-prep-root');
-              const wasOpen=panel.open;
-
-              root.querySelectorAll('.lookin-prep-detail')
-                .forEach(x=>x.open=false);
-
-              root.querySelectorAll('.prep-open-day')
-                .forEach(x=>x.setAttribute('aria-expanded','false'));
-
-              if(!wasOpen){
-                panel.open=true;
-                this.setAttribute('aria-expanded','true');
-                panel.scrollIntoView({behavior:'smooth',block:'nearest'});
-              }
-            ">
-            Open day →
-          </button>
-        </div>
-
-        <details class="lookin-prep-detail" ${isOpen ? 'open' : ''}>
-          <summary>Open day</summary>
-          <h3 class="prep-desktop-title">${dayLabel}</h3>
-          ${detail}
-          ${ready}
-        </details>
-
-        <div class="lookin-prep-mobile-detail">
-          ${detail}
-          ${ready}
-        </div>
-
-      </article>`;
-  });
-
-  grid.innerHTML = `
-    <div class="lookin-prep-root">
-
-      ${projection.warnings.length
-        ? '<details class="prep-planning-warnings"><summary>Planning warnings ('+
-          projection.warnings.length+')</summary>'+
-          projection.warnings.map(x=>'<div>'+esc(x)+'</div>').join('')+
-          '</details>'
-        : ''}
-
-      <div class="lookin-prep-dates">
-        ${days.map(day => `
-          <button type="button" data-prep-select="${day}">
-            <span>${esc(adminPlanningWeekday(day))}</span>
-            <span>${esc(adminPlanningShortDate(day))}</span>
-          </button>
-        `).join('')}
-      </div>
-
-      <div class="lookin-prep-week">
-        ${cards.join('')}
-      </div>
-
-      <details class="prep-forecast-info">
-        <summary>Forecast details</summary>
-        <small>
-          Prep 09:00 / Production 12:00.
-          Today’s production not allocated yet.
-        </small>
-      </details>
-
-    </div>`;
-  const root=grid.querySelector('.lookin-prep-root');
-  const select=day=>{adminPrepSelectedDay=day;root.querySelectorAll('[data-prep-day]').forEach(x=>x.classList.toggle('selected',x.dataset.prepDay===day));root.querySelectorAll('[data-prep-select]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.prepSelect===day)));};
-  root.querySelectorAll('[data-prep-select]').forEach(x=>x.addEventListener('click',()=>select(x.dataset.prepSelect)));
-  let touch=null;
-  root.addEventListener('touchstart',e=>{touch=[e.changedTouches[0].clientX,e.changedTouches[0].clientY];},{passive:true});
-  root.addEventListener('touchend',e=>{if(!touch)return;const dx=e.changedTouches[0].clientX-touch[0],dy=e.changedTouches[0].clientY-touch[1];touch=null;if(Math.abs(dx)>55&&Math.abs(dx)>Math.abs(dy)*1.5){const i=days.indexOf(adminPrepSelectedDay)+(dx<0?1:-1);if(days[i])select(days[i]);}},{passive:true});
-  select(adminPrepSelectedDay);
+  const expanded=new Set([...grid.querySelectorAll('details[data-prep-key][open]')].map(x=>x.dataset.prepKey));
+  let p;try{p=adminPrepTodaySnapshot();}catch(e){console.error(e);grid.innerHTML='<div class="info-box">'+adminEscape(e.message)+'</div>';return;}
+  const esc=adminEscape, date=x=>x?adminPlanningShortDate(x):'—';
+  const weight=x=>new Intl.NumberFormat('en-GB',{maximumFractionDigits: x>=1000?3:2}).format(x>=1000?x/1000:x)+(x>=1000?' kg':' g');
+  const range=document.getElementById('planning-range');if(range)range.textContent='Today · '+date(p.today);
+  const row=r=>{
+    const key=r.kind+'|'+r.key;
+    const prepDays=r.days.filter(d=>d.prep>0);
+    const latest=prepDays[prepDays.length-1];
+    const ready=latest?adminPrepReadyButton({...r,make:Math.ceil(r.prep),targetDate:latest.date,prepDay:p.today,useAt:latest.useAt,issue:null},esc):'';
+    const actions=[];
+    if(!r.recorded)actions.push('Check stock');
+    if(r.prep>0)actions.push('Prepare today');
+    if(r.later>0)actions.push('Prepare later'+(r.prep||r.add?' '+weight(r.later):''));
+    if(r.add>0)actions.push('Replenish'+(r.prep?' '+weight(r.add):''));
+    if(!r.prep&&!r.later&&!r.add&&r.recorded)actions.push('Check stock · Covered');
+    const amount=r.prep||r.add||r.later||r.orders;
+    const actionToday=r.prep>0||r.add>0;
+    const detail=r.days.map(d=>`<div class="prep-v5-date-row"><b>${esc(date(d.date))}</b><span>${weight(d.orders)}</span><span>${r.recorded?weight(d.stock):'—'}</span><b>${weight(d.prep)}</b></div>${d.later||d.add||d.issues.length||d.allocations.length?`<div class="prep-v5-notes">${[d.later?'Prepare later: '+weight(d.later):'',d.add?'Replenish: '+weight(d.add):'',...new Set(d.issues)].filter(Boolean).map(x=>`<div>${esc(x)}</div>`).join('')}${d.allocations.map(l=>`<div>${weight(l.grams)} · Use by ${esc(new Date(l.expiresAt).toLocaleString('en-GB'))}</div>`).join('')}</div>`:''}`).join('');
+    return `<details data-prep-key="${esc(key)}" ${expanded.has(key)?'open':''}><summary class="prep-v4-line prep-v5-summary"><b>${esc(r.label)}<small>${esc(actions.join(' · '))}</small></b><b class="prep-v5-amount${actionToday?'':' prep-v6-neutral'}">${weight(amount)}</b><span class="prep-v5-chevron" aria-hidden="true"></span></summary><div class="prep-v4-detail prep-v5-detail"><div class="prep-v5-date-row prep-v5-head"><span>Date</span><span>Required</span><span>Stock</span><span>Prepare</span></div>${detail}${!r.recorded?'<small>Stock not recorded — verify physical quantity.</small>':''}<div class="prep-v5-total"><b>Prepare today</b><b>${weight(r.prep)}</b></div>${ready?`<div class="prep-v5-ready">${ready}</div>`:''}</div></details>`;
+  };
+  const warnings=[...p.warnings];
+  for(const r of p.rows)for(const issue of new Set(r.days.flatMap(d=>d.issues)))if(issue!=='Prepare later: shelf life'&&issue!=='Production has already started')warnings.push(r.label+': '+issue);
+  grid.innerHTML=`<div class="prep-v4"><div class="prep-v4-context"><span>Production <b>${esc(p.dates.map(date).join(' · '))}</b></span></div>${['dough','filling'].map(kind=>{const rows=p.rows.filter(r=>r.kind===kind&&r.orders>0);return `<div class="prep-v4-section">${kind==='dough'?'Dough':'Fillings'}</div>${rows.map(row).join('')||'<small style="display:block;padding:10px 4px">No demand</small>'}`;}).join('')}${warnings.length?`<details class="prep-planning-warnings" style="margin-top:12px"><summary>Needs review (${warnings.length})</summary>${warnings.map(x=>'<div>'+esc(x)+'</div>').join('')}</details>`:''}<small>Stock is optional. Recorded available quantities are deducted on dispatch.</small></div>`;
 }
-
 /* LOOKIN PRODUCTION UI V1 */
 
 window.adminOpenProductionDay = button => {
@@ -5389,6 +5319,11 @@ function renderWeeklyPlanning() {
       new Date()
     );
 
+  const planningTitle=document.querySelector('#tab-planning .planning-title');
+  const planningControls=document.querySelector('#tab-planning .planning-controls');
+  if(planningTitle)planningTitle.textContent=_planningMode==='prep'?'☷ Preparation':_planningMode==='stock'?'▣ Stock':'Weekly production';
+  if(planningControls)planningControls.style.display=_planningMode==='production'?'':'none';
+  if(range&&_planningMode==='stock')range.textContent='Available · '+adminPlanningShortDate(today);
   if (_planningMode === 'stock') {
     adminRenderStock();
     return;
@@ -5432,10 +5367,25 @@ function renderWeeklyPlanning() {
         date
       );
 
-    const rows =
-      adminProductionRowsFromItems(
-        plan.plannedItems
-      );
+    const catalogById = new Map((_catalog || []).map(product => [String(product?.id || ''), product]));
+    const items = adminAggregateProductionItems(plan.plannedItems);
+    const spareByKey = new Map();
+    const productionItems = items.map(item => {
+      const product = catalogById.get(String(item?.id || item?.productId || ''));
+      const qty = Number(item.qty || 0);
+      const productionQty = product ? adminProductionQtyWithSpare(product, item, qty) : qty;
+      spareByKey.set(adminProductionItemKey(item), productionQty - qty);
+      return {...item, qty: productionQty};
+    });
+    const rows = adminProductionRowsFromItems(productionItems);
+    const orderedRows = adminProductionRowsFromItems(items);
+    // Both row sets use the same SKU keys and label sorting.
+    rows.forEach((row, i) => {
+      row.spareQty = row.qty - orderedRows[i].qty;
+      row.orderedQty = orderedRows[i].qty;
+    });
+    const spareUnits = [...spareByKey.values()].reduce((sum, qty) => sum + qty, 0);
+    const occupiedUnits = plan.occupiedUnits + spareUnits;
 
     const prep =
       adminPrepTasksForDate(
@@ -5479,7 +5429,7 @@ function renderWeeklyPlanning() {
 
     const freeUnits =
       hasCapacity
-        ? capacity - plan.occupiedUnits
+        ? capacity - occupiedUnits
         : null;
 
     const percent =
@@ -5489,7 +5439,7 @@ function renderWeeklyPlanning() {
             Math.min(
               100,
               (
-                plan.occupiedUnits /
+                occupiedUnits /
                 capacity
               ) * 100
             )
@@ -5505,13 +5455,13 @@ function renderWeeklyPlanning() {
 
     const isOver =
       hasCapacity &&
-      plan.occupiedUnits > capacity;
+      occupiedUnits > capacity;
 
     const hasWarning =
       isOver ||
       (
         isClosed &&
-        plan.occupiedUnits > 0
+        occupiedUnits > 0
       ) ||
       plan.incompatibleProducts.length > 0 ||
       plan.pendingAssortment > 0;
@@ -5522,7 +5472,8 @@ function renderWeeklyPlanning() {
         : '',
       plan.fixedUnits > 0
         ? `${plan.fixedUnits} fixed`
-        : ''
+        : '',
+      spareUnits > 0 ? `+${spareUnits} spare` : ''
     ]
       .filter(Boolean)
       .join(' · ');
@@ -5543,7 +5494,7 @@ function renderWeeklyPlanning() {
 
     if (
       isClosed &&
-      plan.occupiedUnits > 0
+      occupiedUnits > 0
     ) {
       alerts.push(
         '⚠ Production on closed day'
@@ -5631,8 +5582,8 @@ function renderWeeklyPlanning() {
             <b>
               ${
                 hasCapacity
-                  ? `${plan.occupiedUnits} / ${capacity}`
-                  : `${plan.occupiedUnits} units`
+                  ? `${occupiedUnits} / ${capacity}`
+                  : `${occupiedUnits} units`
               }
             </b>
 
@@ -5748,7 +5699,7 @@ function renderWeeklyPlanning() {
                     ${group.map(row => `
                       <tr>
                         <td>${adminEscape(row.label)}</td>
-                        <td><b>${adminEscape(row.qty)}</b></td>
+                        <td><b>${adminEscape(row.qty)}</b>${row.spareQty > 0 ? `<br><small>${row.orderedQty} + ${row.spareQty} spare</small>` : ''}</td>
                         <td>${adminEscape(adminProductionWeightText(row.doughTotal))}</td>
                         <td>${adminEscape(adminProductionWeightText(row.fillingTotal))}</td>
                       </tr>
@@ -5807,7 +5758,7 @@ function renderWeeklyPlanning() {
                   <thead>
                     <tr>
                       <th>Client</th>
-                      <th>Plan</th>
+                      <th>Fixed plan</th>
                       <th>Confirmed</th>
                     </tr>
                   </thead>
@@ -5815,7 +5766,7 @@ function renderWeeklyPlanning() {
                     ${[...clients].map(([name,row]) => `
                       <tr>
                         <td>${adminEscape(name)}</td>
-                        <td>${row.planned}</td>
+                        <td>${row.planned || '—'}</td>
                         <td>${row.actual}</td>
                       </tr>
                     `).join('')}
@@ -6027,11 +5978,10 @@ function renderProductionSummary(dateFrom,dateTo) {
     .map(order=>({order,items:adminDispatchItemsInRange(order,dateFrom,dateTo,catalog)}))
     .filter(x=>x.items.length);
   const items=adminAggregateProductionItems(relevant.flatMap(x=>x.items));
-  const rows=adminProductionRowsFromItems(items);
-  const sum=k=>rows.reduce((n,r)=>n+Number(r[k]||0),0);
-  const units=sum('qty'),dough=sum('doughTotal'),filling=sum('fillingTotal');
-  const brioche=rows.filter(r=>r.productionMode!=='fry').reduce((n,r)=>n+Number(r.doughTotal||0),0);
-  const yeast=rows.filter(r=>r.productionMode==='fry').reduce((n,r)=>n+Number(r.doughTotal||0),0);
+  const rows=items.map(item=>({label:adminProductionProductLabel(item,catalog),qty:item.qty}))
+    .filter(row=>row.label)
+    .sort((a,b)=>a.label.localeCompare(b.label,'es'));
+  const units=rows.reduce((n,row)=>n+row.qty,0);
   const period=adminEscape(adminProductionDateText(dateFrom,dateTo));
   /* LOOKIN DISPATCH SHIFTED LABELS V4: both ends of a move */
   const inRange=day=>!!day&&(!dateFrom||day>=dateFrom)&&(!dateTo||day<=dateTo);
@@ -6075,18 +6025,12 @@ function renderProductionSummary(dateFrom,dateTo) {
       '<div class="orders-shift-note-detail">'+lines+'</div></div>';
   }).join('');
   if(!relevant.length){el.innerHTML='<div class="info-box"><b>🚚 Dispatch · '+period+'</b><p>No confirmed items for dispatch.</p></div>'+notes;return;}
-  el.innerHTML='<div class="info-box production-card orders-production-day">'+
-    '<div class="production-card-header"><div><div class="production-card-title">🚚 Dispatch · '+period+'</div>'+
-    '<div class="production-card-meta">'+relevant.length+' orders · '+units+' units</div></div></div>'+
-    '<div class="production-section"><div class="production-mobile-kpis">'+
-    '<div class="production-mobile-kpi"><b>'+units+'</b><span>units</span></div>'+
-    '<div class="production-mobile-kpi"><b>'+adminProductionWeightText(dough)+'</b><span>total dough</span></div>'+
-    '<div class="production-mobile-kpi"><b>'+adminProductionWeightText(filling)+'</b><span>total filling</span></div></div>'+
-    '<div class="production-v5-dough-split"><div><span>Masa brioche · Hornear</span><b>'+adminProductionWeightText(brioche)+'</b></div>'+
-    '<div><span>Masa de levadura · Freír</span><b>'+adminProductionWeightText(yeast)+'</b></div></div>'+
-    '<table class="production-v4-table"><thead><tr><th>Product</th><th>Units</th><th>Dough</th><th>Filling</th></tr></thead><tbody>'+
-    rows.map(r=>'<tr><td>'+adminEscape(r.label)+'</td><td>'+r.qty+'</td><td>'+adminProductionWeightText(r.doughTotal)+'</td><td>'+adminProductionWeightText(r.fillingTotal)+'</td></tr>').join('')+
-    '<tr class="production-v4-total"><td>Total</td><td>'+units+'</td><td>'+adminProductionWeightText(dough)+'</td><td>'+adminProductionWeightText(filling)+'</td></tr></tbody></table></div></div>'+notes;
+  el.innerHTML='<details class="info-box production-card orders-production-day orders-dispatch-summary">'+
+    '<summary><span><span class="production-card-title">🚚 Dispatch · '+period+'</span>'+
+    '<span class="production-card-meta">'+relevant.length+' orders · '+units+' units</span></span></summary>'+
+    '<div class="production-section"><table class="production-v4-table"><thead><tr><th>Product</th><th>Units</th></tr></thead><tbody>'+
+    rows.map(r=>'<tr><td>'+adminEscape(r.label)+'</td><td>'+r.qty+'</td></tr>').join('')+
+    '<tr class="production-v4-total"><td>Total</td><td>'+units+'</td></tr></tbody></table></div></details>'+notes;
 }
 
 
@@ -6989,7 +6933,7 @@ async function renderOrders(refresh = true) {
   renderProductionSummary(dateFrom, dateTo);
 
   let orders=_orders;
-  if(filter) orders=orders.filter(o=>o.status===filter);
+  orders=orders.filter(o=>filter ? o.status===filter : o.status!=='cancelled');
   const dispatchCatalog=new Map((_catalog||[]).map(p=>[String(p?.id||''),p]));
   if(dateFrom || dateTo) orders=orders.filter(o=>adminDispatchOrderVisibleInRange(o,dateFrom,dateTo,dispatchCatalog));
 
@@ -7061,7 +7005,7 @@ async function renderOrders(refresh = true) {
         </div>
         <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px">
           <span class="badge ${statusClass}"${statusStyle?` style="${statusStyle}"`:''}>${adminEscape(statusLabel)}</span>
-          <span style="font-size:14px;font-weight:700;color:#2E6B3E">${formatPrice(total)}</span>
+          <span style="font-size:14px;font-weight:700;color:var(--green)">${formatPrice(total)}</span>
         </div>
       </div>
       <div class="order-body${shouldOpen?' open':''}">
@@ -8008,6 +7952,52 @@ function adminConfirmedOrderTotals(order, items) {
 /* Delivery fee is edited independently in the order card. */
 
 
+// Optional inventory: use the same recipe norms as Prep, without spare units.
+function adminConsumeDispatchStock(order,settings,at) {
+  const stock=adminStockSnapshot(settings);
+  const catalog=new Map((_catalog||[]).map(p=>[String(p.id),p]));
+  const demand=new Map(), consumed=[];
+  const add=(group,key,grams)=>{
+    if(!key||!Number.isFinite(grams)||grams<=0)return;
+    const id=JSON.stringify([group,key]);
+    demand.set(id,(demand.get(id)||0)+grams);
+  };
+  for(const item of adminProductionItemsFromOrders([order])){
+    const product=catalog.get(String(item.id||item.productId||''));
+    if(!product)continue;
+    const variant=getProductVariants(product).find(v=>String(v.key||'standard')===String(item.variantKey||'standard'));
+    if(!variant)continue;
+    const qty=Number(item.qty);
+    if(!Number.isFinite(qty)||qty<=0)continue;
+    add('dough',adminProductProductionMode(product)==='fry'?'levadura':'brioche',Number(adminProductionDoughPerPiece(item,catalog))*qty);
+    add('fillings',product.fillingKey,Number(adminProductionFillingPerPiece(item,catalog))*qty);
+  }
+  let briocheChanged=false;
+  for(const [id,needed] of demand){
+    const [group,key]=JSON.parse(id), item=stock[group]?.[key];
+    if(!item)continue;
+    const lots=adminStockLots(item);
+    const candidates=lots.map((lot,index)=>({lot,index,end:Date.parse(lot.expiresAt),start:Date.parse(lot.preparedAt)}))
+      .filter(x=>Number.isFinite(x.end)&&x.end>at&&Number.isFinite(x.start)&&x.start<=at&&Number.isFinite(Number(x.lot.grams))&&Number(x.lot.grams)>0)
+      .sort((a,b)=>a.end-b.end||a.start-b.start||a.index-b.index);
+    let left=needed;
+    for(const {lot} of candidates){
+      if(left<=0)break;
+      const take=Math.min(left,Number(lot.grams));
+      lot.grams=Number(lot.grams)-take;left-=take;
+      consumed.push({group,key,grams:take,preparedAt:lot.preparedAt,expiresAt:lot.expiresAt});
+    }
+    if(left===needed)continue;
+    const remaining=lots.filter(l=>Number(l.grams)>0);
+    stock[group][key]={...item,lots:remaining,grams:remaining.reduce((n,l)=>n+Number(l.grams),0),updatedAt:new Date(at).toISOString()};
+    if(group==='dough'&&key==='brioche')briocheChanged=true;
+  }
+  if(!consumed.length)return {changes:null,consumed};
+  const changes={productionStock:stock};
+  if(briocheChanged){changes.doughStockG=adminStockTotals(stock.dough.brioche,at).available;changes.doughStockDate=adminDateOnlyKey(new Date(at));}
+  return {changes,consumed};
+}
+
 window.changeOrderStatus = async (id,status,select) => {
   const order = adminGetOrderForAction(id);
   if(!order || status===order.status) return;
@@ -8048,8 +8038,14 @@ window.changeOrderStatus = async (id,status,select) => {
   }
 
   try {
-    await fbUpdateOrder(id,patch);
-    if (order) Object.assign(order, patch);
+    if(status==='done'){
+      const result=await fbCompleteDispatch(id,patch,adminConsumeDispatchStock);
+      Object.assign(order,result.order);
+      if(result.settings)saveSettingsCache(result.settings);
+    }else{
+      await fbUpdateOrder(id,patch);
+      Object.assign(order,patch);
+    }
 
     if (status !== 'confirmed') showToast('Status updated');
     renderOrders();
@@ -9768,6 +9764,333 @@ window.fillTestInvoice = async () => {
 };
 
 
+/* LOOKIN COURIER LIST V1 -- independent Dispatch view */
+const COURIER_WEEKDAYS = ['mon','tue','wed','thu','fri','sat','sun'];
+const COURIER_WEEKDAY_LABELS = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+const COURIER_CLOSED = 'Cerrado';
+const courierWeek = (...values) => Object.fromEntries(COURIER_WEEKDAYS.map((day,i)=>[day,values[i]||'']));
+const courierDaily = hours => courierWeek(...Array(7).fill(hours));
+const COURIER_INITIAL_HOURS = [
+  {id:'38BonvQBTKhRvaOGI0Cq',name:'LE PAULMIER NIKAIA, S.L.',address:'Pl. del M\u00fasic L\u00f3pez Ch\u00e1varri, 6',hours:courierWeek('11:00-21:00','11:00-21:00','11:00-21:00','11:00-21:00','11:00-22:00','11:00-22:00','12:00-16:00'),urls:['https://valenciarunner.com/lugar/smakota-valencia']},
+  {id:'D4MwgwGlBkqOHEiUDuKf',name:'Beluga SL 2',address:'C/C\u00e1diz, 94',hours:courierDaily('10:00-21:00'),urls:['https://valenciarunner.com/lugar/beluga-food-valencia']},
+  {id:'GUMAbqzmD6VM5CeCaFlb',name:'Pura Naturaleza',address:'Carrer de Juan Ram\u00f3n Jim\u00e9nez 75',hours:courierWeek('09:30-14:00','09:30-14:00 / 17:00-20:00','09:30-14:00 / 17:00-20:00','09:30-14:00 / 17:00-20:00','09:30-14:00 / 17:00-20:00','10:00-14:00',COURIER_CLOSED),urls:['https://llegumsagata.com/']},
+  {id:'ODfzlO5YQ7HT3JRROvMt',name:'CASA DE COMERCIO EMIGRANT MARKET, S.L.',address:'C/ Julio Antonio, 19, bajo',hours:courierDaily('10:00-21:00'),urls:['https://catalog.sunclubnetwork.com/es/pro/emigrant-market'],note:'Pickup hours differ (10:00-20:00); confirm closing time.'},
+  {id:'d7DU8q4YVpDPPQWEyrgj',name:'LOCAL SAHOL SL',address:'C/ Poeta Josep Cervera i Grifol, 8\n46013, VALENCIA',hours:courierWeek('09:00-21:00','09:00-21:00','09:00-21:00','09:00-21:00','09:00-21:00','10:00-21:00','10:00-21:00'),urls:['https://ucranianos.es/es/kataloh/local-ukrainian-product-store/']},
+  {id:'i23TPZEeEHdVQyGYVnvJ',name:'MALIKOV GROUP, S.L.',address:'Avda. Regne De Valencia 82',hours:courierWeek(COURIER_CLOSED,COURIER_CLOSED,'10:00-23:00','10:00-23:00','10:00-23:00','10:00-23:00','10:00-23:00'),urls:['https://uaes.app/es/businesses/potal-valencia-kramnytsya-z-dehustatsiyeyu-ta-prostir-dlya-p-mwgkhhw0']},
+  {id:'uCFcBqIVFehVrmZ8UIUy',name:'HISPANIA. ESCUELA DE ESPA\u00d1OL',address:'C/ de Cavanilles, 6, \nEl Pla del Real, \n46010 Val\u00e8ncia, Valencia',hours:courierWeek('09:00-18:00','09:00-18:00','09:00-18:00','09:00-18:00','09:00-18:00',COURIER_CLOSED,COURIER_CLOSED),urls:['https://hispaniaeducation.com/contact'],note:'Contact page says 18:00; FAQ says 18:30. Confirm closing time.'},
+  {id:'xn8yyyHyeGANVOiwtYtS',name:'Beluga SL 1',address:'C/ Alboraya, 34, 46010 VALENCIA',hours:courierDaily('10:00-21:00'),urls:['https://valenciarunner.com/lugar/beluga-tienda-de-alimentacion-valencia']}
+];
+const courierText = value => String(value??'').trim();
+const courierOneLine = value => courierText(value).replace(/\s+/g,' ');
+const courierNorm = value => courierOneLine(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+const courierDateValid = day => adminValidManualDispatchDate(day);
+const courierWeekday = date => COURIER_WEEKDAYS[(new Date(date+'T12:00:00').getDay()+6)%7];
+const courierDateLabel = day => day.split('-').reverse().join('/');
+const courierHours = value => Object.fromEntries(COURIER_WEEKDAYS.map(day=>[day,courierOneLine(value?.[day])]));
+const courierHasHours = value => value !== null && value !== undefined;
+function courierSeedCandidate(client,seed){
+  return !!client && String(client.id)===seed.id && !courierHasHours(client.workingHours) && courierNorm(client.name)===courierNorm(seed.name) && courierNorm(client.address)===courierNorm(seed.address);
+}
+function courierSeedHours(seed){
+  return {...seed.hours,source:{type:'public-reference',referenceDate:'2026-12-11',urls:seed.urls,note:seed.note||'Initial public listing; confirm with the shop.'}};
+}
+function adminCourierRenderHours(client){
+  const hours=courierHours(client?.workingHours);
+  const source=client?.workingHours?.source;
+  const box=document.getElementById('cm-working-hours');
+  if(!box)return;
+  box.innerHTML=COURIER_WEEKDAYS.map((day,i)=>`<label class="courier-hour-row"><span>${COURIER_WEEKDAY_LABELS[i]}</span><input type="text" autocomplete="off" data-courier-hours-day="${day}" value="${adminEscape(hours[day])}" placeholder="09:00-14:00 / 17:00-20:00"></label>`).join('');
+  const details=document.getElementById('cm-working-hours-source');
+  if(details){
+    const urls=Array.isArray(source?.urls)?source.urls.filter(x=>typeof x==='string' && /^https:\/\//.test(x)):[];
+    details.innerHTML=source?.type==='public-reference'?'Public reference '+adminEscape(source.referenceDate||'')+'; confirm locally. '+adminEscape(source.note||'')+' '+urls.map((url,i)=>`<a href="${adminEscape(url)}" target="_blank" rel="noopener noreferrer">Source ${i+1}</a>`).join(' '):'';
+  }
+}
+function adminCourierHoursPatch(){
+  const old=(_clients||[]).find(c=>String(c.id)===document.getElementById('cm-id').value)?.workingHours;
+  const hours=Object.fromEntries(COURIER_WEEKDAYS.map(day=>[day,courierOneLine(document.querySelector('[data-courier-hours-day="'+day+'"]')?.value)]));
+  if(JSON.stringify(hours)===JSON.stringify(courierHours(old)))return {};
+  return {workingHours:{...hours,source:{type:'manual',updatedAt:new Date().toISOString()}}};
+}
+let courierImportBusy=false;
+window.adminImportWorkingHours=async function(){
+  if(courierImportBusy)return;
+  if(!confirm('Import the initial public working hours for 8 known stores? Existing schedules will not be overwritten. Please verify closing times with the shops.'))return;
+  courierImportBusy=true;
+  const button=document.getElementById('courier-import-hours');
+  if(button)button.disabled=true;
+  let saved=0,skipped=0,failed=0;
+  try{
+    const fresh=await fbGetClients();
+    for(const seed of COURIER_INITIAL_HOURS){
+      const client=fresh.find(c=>String(c.id)===seed.id);
+      if(!courierSeedCandidate(client,seed)){skipped++;continue;}
+      try{await fbSaveClient({id:seed.id,workingHours:courierSeedHours(seed)});saved++;}
+      catch(error){failed++;console.error('Working hours import failed for '+seed.id,error);}
+    }
+    _clients=await fbGetClients();renderClients();
+    showToast(`Working hours: ${saved} saved, ${skipped} skipped, ${failed} failed`);
+  }catch(error){console.error(error);showToast('Working hours import interrupted; '+saved+' saved. Retry safely.');}
+  finally{courierImportBusy=false;if(button)button.disabled=false;}
+};
+const COURIER_COMMERCIAL_NAMES = Object.freeze({
+  '38BonvQBTKhRvaOGI0Cq':'Smakota',
+  'D4MwgwGlBkqOHEiUDuKf':'Beluga Food',
+  'GUMAbqzmD6VM5CeCaFlb':'La Botiga de Sempre',
+  'ODfzlO5YQ7HT3JRROvMt':'Emigrant Market',
+  'd7DU8q4YVpDPPQWEyrgj':'Local',
+  'i23TPZEeEHdVQyGYVnvJ':'Potal',
+  'uCFcBqIVFehVrmZ8UIUy':'Hispania',
+  'xn8yyyHyeGANVOiwtYtS':'Beluga'
+});
+function courierCommercialSeed(client,seed){
+  if(!client||String(client.id)!==seed.id||courierText(client.commercialName)||courierNorm(client.name)!==courierNorm(seed.name)||courierNorm(client.address)!==courierNorm(seed.address))return null;
+  return COURIER_COMMERCIAL_NAMES[seed.id]||null;
+}
+window.adminImportCommercialNames=async function(){
+  if(courierImportBusy)return;
+  if(!confirm('Import commercial names for 8 known stores? Existing names and legal details will not be overwritten.'))return;
+  courierImportBusy=true;
+  const button=document.getElementById('courier-import-names');
+  if(button)button.disabled=true;
+  let saved=0,skipped=0,failed=0;
+  try{
+    const fresh=await fbGetClients();
+    for(const seed of COURIER_INITIAL_HOURS){
+      const client=fresh.find(c=>String(c.id)===seed.id);
+      const name=courierCommercialSeed(client,seed);
+      if(!name){skipped++;continue;}
+      try{await fbSaveClient({id:seed.id,commercialName:name});saved++;}
+      catch(error){failed++;console.error('Commercial name import failed for '+seed.id,error);}
+    }
+    _clients=await fbGetClients();renderClients();
+    showToast(`Commercial names: ${saved} saved, ${skipped} skipped, ${failed} failed`);
+  }catch(error){console.error(error);showToast('Commercial name import interrupted; '+saved+' saved. Retry safely.');}
+  finally{courierImportBusy=false;if(button)button.disabled=false;}
+};
+function courierCandidates({date,orders,clients,catalog,dispatchItems=adminDispatchItemsInRange}){
+  const clientById=new Map((clients||[]).map(c=>[String(c.id),c]));
+  const catalogMap=catalog instanceof Map?catalog:new Map((catalog||[]).map(p=>[String(p.id),p]));
+  const grouped=new Map();let unknownMethod=0;
+  for(const order of orders||[]){
+    if(order?.status!=='confirmed')continue;
+    const items=dispatchItems(order,date,date,catalogMap).filter(i=>Number.isFinite(Number(i.qty))&&Number(i.qty)>0);
+    if(!items.length)continue;
+    const method=courierText(order?.delivery?.method).toLowerCase();
+    if(method==='pickup')continue;
+    if(method!=='delivery'){unknownMethod++;continue;}
+    const c=order.customer||{}, clientId=courierText(c.userId), client=clientById.get(clientId)||{};
+    const address=courierOneLine(order.delivery?.address||c.address||client.address);
+    const name=courierOneLine(client.commercialName)||courierOneLine(client.name||c.name||c.userName||order.name);
+    // Never combine distinct clients, distinct delivery addresses, or anonymous orders.
+    const key=JSON.stringify([clientId||'order:'+String(order.id),address.toLocaleLowerCase('es')]);
+    const addressChanged=!!client.address&&courierNorm(address)!==courierNorm(client.address);
+    if(!grouped.has(key))grouped.set(key,{key,name,address,contact:'',phone:'',hours:addressChanged?'':courierOneLine(client.workingHours?.[courierWeekday(date)]),addressChanged,times:new Set(),notes:new Set(),refs:[],shifted:false,pending:false});
+    const row=grouped.get(key);
+    row.contact=row.contact||courierOneLine(client.contactPerson??c.contactPerson);
+    row.phone=row.phone||courierOneLine(client.contactPhone||client.phone||c.contactPhone||c.phone);
+    const original=courierText(order.delivery?.date);
+    if(original===date){const time=courierOneLine(order.delivery?.time);if(time)row.times.add(time);}
+    else row.shifted=true;
+    const note=courierText(client.deliveryNotes??order.delivery?.notes);
+    if(note)row.notes.add(note);
+    row.pending ||= order.confirmationStatus==='pending';
+    row.refs.push({order:String(order.id||''),items:items.map(i=>[String(i.id||i.productId||''),String(i.variantKey||'standard'),Number(i.qty)]).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))),original,confirmation:courierText(order.confirmationStatus)});
+  }
+  const rows=[...grouped.values()].map(row=>{
+    const {times,notes,refs,...base}=row;
+    const sortedTimes=[...times].sort();
+    return {...base,time:sortedTimes.join(' / '),note:[...notes].sort().join('\n'),conflictingTimes:sortedTimes.length>1,refs:refs.sort((a,b)=>a.order.localeCompare(b.order))};
+  }).sort((a,b)=>a.name.localeCompare(b.name,'es')||a.address.localeCompare(b.address,'es')||a.key.localeCompare(b.key));
+  return {rows,unknownMethod};
+}
+function courierSignature(data){
+  const raw=JSON.stringify({rows:data.rows.map(({key,name,address,contact,phone,hours,time,note,shifted,pending,conflictingTimes,addressChanged,refs})=>({key,name,address,contact,phone,hours,time,note,shifted,pending,conflictingTimes,addressChanged,refs})),unknownMethod:data.unknownMethod});
+  // Non-security fingerprint for change detection; do not persist order/SKU details.
+  let a=2166136261,b=0x9e3779b9;
+  for(let i=0;i<raw.length;i++){a=Math.imul(a^raw.charCodeAt(i),16777619)>>>0;b=Math.imul(b^raw.charCodeAt(i),2246822507)>>>0;}
+  return raw.length+':'+a.toString(16)+':'+b.toString(16);
+}
+function courierMapLink(address){
+  const a=courierOneLine(address);
+  const known=COURIER_INITIAL_HOURS.some(seed=>courierNorm(seed.address)===courierNorm(a));
+  const query=known&&!/val[e\u00e8]ncia/i.test(a)?a+', Valencia, Espa\u00f1a':a;
+  return 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(query);
+}
+function courierPickupConflict(pickup,time){
+  const minutes=value=>{const m=/^(\d{1,2}):(\d{2})$/.exec(value);return m&&Number(m[1])<24&&Number(m[2])<60?Number(m[1])*60+Number(m[2]):null;};
+  const start=minutes(pickup);
+  if(start===null)return false;
+  const text=String(time||'').trim();
+  const m=/^(\d{1,2}:\d{2})\s*[-–—]\s*(\d{1,2}:\d{2})$/.exec(text);
+  const end=minutes(m?m[2]:text);
+  return end!==null&&end<=start;
+}
+function courierDocument(date,pickup,rows){
+  if(!courierDateValid(date))throw new Error('Choose a valid dispatch date');
+  const selected=rows.filter(r=>r.selected);
+  if(!selected.length)throw new Error('Select at least one delivery');
+  const conflict=selected.find(r=>courierPickupConflict(pickup,r.time));
+  if(conflict)throw new Error('Pickup must be before delivery deadline: '+conflict.name);
+  if(selected.some(r=>!courierOneLine(r.name)||courierOneLine(r.address).length<5))throw new Error('A selected delivery is missing a name or address');
+  if(selected.some(r=>courierText(r.boxes)&&(!/^\d+$/.test(courierText(r.boxes))||!Number.isSafeInteger(Number(r.boxes))||Number(r.boxes)<1)))throw new Error('Boxes must be positive whole numbers, or blank');
+  // Export only explicit logistics fields; no raw client/order objects.
+  const entries=selected.map(r=>({name:courierOneLine(r.name),address:courierOneLine(r.address),contact:courierOneLine(r.contact),phone:courierOneLine(r.phone),hours:courierOneLine(r.hours),time:courierOneLine(r.time),priority:!!r.priority,boxes:courierText(r.boxes)?Number(r.boxes):null,note:courierText(r.note)})).sort((a,b)=>Number(b.priority)-Number(a.priority)||a.name.localeCompare(b.name,'es')||a.address.localeCompare(b.address,'es'));
+  return {date,pickup:courierOneLine(pickup),entries};
+}
+function courierTotals(doc){
+  const count=doc.entries.length, boxes=doc.entries.reduce((n,r)=>n+(r.boxes||0),0), missing=doc.entries.filter(r=>r.boxes===null).length;
+  return 'Total: '+count+' destinos'+(missing===count?'':missing?' | Cajas indicadas: '+boxes+' ('+missing+' destinos pendientes de indicar)':' | '+boxes+' cajas');
+}
+function courierWhatsAppText(doc){
+  const lines=['LOOK-IN BRIOCHE | HOJA DE REPARTO',courierDateLabel(doc.date)];
+  if(doc.pickup)lines.push('Hora de recogida: '+doc.pickup);
+  lines.push('');
+  doc.entries.forEach((r,i)=>{
+    lines.push(`${i+1}. ${r.priority?'PRIORITARIO | ':''}${r.name}`,r.address);
+    if(r.contact||r.phone)lines.push('Contacto: '+[r.contact,r.phone].filter(Boolean).join(' | '));
+    lines.push('Horario comercial: '+(r.hours||'Por confirmar'));
+    lines.push('Entrega: '+(r.time||'Por acordar'));
+    if(r.boxes!==null)lines.push('Cajas: '+r.boxes);
+    if(r.note)lines.push('Observaciones: '+r.note);
+    lines.push('');
+  });
+  lines.push(courierTotals(doc));
+  return lines.join('\n');
+}
+function courierPrintHtml(doc){
+  const e=adminEscape, cell=v=>e(v||'').replace(/\n/g,'<br>');
+  const rows=doc.entries.map(r=>`<tr><td class="prio">${r.priority?'Sí':''}</td><td><b>${cell(r.name)}</b><br><a href="${e(courierMapLink(r.address))}">${cell(r.address)}</a></td><td>${cell(r.contact)}${r.contact&&r.phone?'<br>':''}${cell(r.phone)}</td><td>${cell(r.hours||'Por confirmar')}</td><td>${cell(r.time||'Por acordar')}</td><td class="num">${r.boxes===null?'':r.boxes}</td><td>${cell(r.note)}</td></tr>`).join('');
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Hoja de reparto ${e(courierDateLabel(doc.date))}</title><style>@page{size:A4 landscape;margin:12mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#19251c;font-size:11px;margin:12px}h1{font-size:23px;margin:5px 0 8px}header{border-bottom:2px solid #2e6b3e;padding-bottom:10px;margin-bottom:12px}.brand{font-weight:bold;letter-spacing:1.6px;color:#2e6b3e;font-size:12px}.meta{font-size:13px;font-weight:bold}table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{border-bottom:1px solid #d6ddd6;padding:8px 6px;text-align:left;vertical-align:top;overflow-wrap:anywhere;white-space:normal}th{background:#e8f2e9;font-weight:bold}thead{display:table-header-group}tr{break-inside:avoid}a{color:inherit;text-decoration:underline}.prio,.num{text-align:center}.prio{font-weight:bold;color:#8b2a1c}footer{margin-top:16px;font-size:12px}p{margin:8px 0}.print{padding:9px 16px;margin-bottom:12px}@media print{body{margin:0}.print{display:none}}</style></head><body><button class="print" onclick="window.print()">Imprimir / Guardar PDF</button><header><div class="brand">LOOK-IN BRIOCHE</div><h1>Hoja de reparto</h1><div class="meta">${e(courierDateLabel(doc.date))}${doc.pickup?' &nbsp; | &nbsp; Hora de recogida: '+e(doc.pickup):''}</div></header><table><colgroup><col style="width:7%"><col style="width:27%"><col style="width:16%"><col style="width:15%"><col style="width:12%"><col style="width:7%"><col style="width:16%"></colgroup><thead><tr><th>Prioridad</th><th>Destino / Direcci\u00f3n</th><th>Contacto / Tel\u00e9fono</th><th>Horario comercial</th><th>Horario de entrega</th><th>Cajas</th><th>Observaciones</th></tr></thead><tbody>${rows}</tbody></table><footer><b>${e(courierTotals(doc))}</b></footer></body></html>`;
+}
+const courierState={date:'',data:null,signature:'',rows:[],snapshot:null,request:0,busy:false};
+const courierEl=id=>document.getElementById(id);
+function courierLastSent(date){try{return JSON.parse(localStorage.getItem('lookin.courier.sent.'+date)||'null');}catch(e){return null;}}
+function courierInvalidate(){
+  courierState.snapshot=null;
+  courierEl('courier-preview').hidden=true;
+  courierEl('courier-preview').textContent='';
+  courierEl('courier-export').hidden=true;
+}
+function courierShowSent(){
+  const target=courierEl('courier-sent'),last=courierLastSent(courierState.date);
+  if(!last||!last.doc||!Array.isArray(last.doc.entries)||!courierDateValid(last.doc.date)){target.innerHTML='';return;}
+  const changed=last.signature!==courierState.signature;
+  target.innerHTML=`<details><summary>${changed?'Dispatch changed since last sent - review required':'Last marked sent'} ${adminEscape(new Date(last.sentAt).toLocaleString('en-GB'))}</summary><pre>${adminEscape(courierWhatsAppText(last.doc))}</pre></details>`;
+}
+function courierRenderRows(){
+  const esc=adminEscape;
+  const target=courierEl('courier-rows');
+  if(!courierState.rows.length){target.innerHTML='<div class="info-box">No confirmed deliveries for this date.</div>';return;}
+  target.innerHTML=courierState.rows.map((r,i)=>`<div class="courier-entry" data-courier-index="${i}"><div class="courier-identity"><label class="courier-check"><input type="checkbox" data-courier-field="selected" ${r.selected?'checked':''}><b>${esc(r.name||'Name missing')}</b></label><div>${esc(r.address||'Address missing')}</div><small>${esc([r.contact,r.phone].filter(Boolean).join(' / '))}</small>${r.shifted||r.pending||r.conflictingTimes||r.addressChanged||r.hours===COURIER_CLOSED?`<small class="courier-caution">${esc([r.shifted?'Shifted - confirm delivery time':'',r.pending?'WA confirmation pending':'',r.conflictingTimes?'Several delivery times - review':'',r.addressChanged?'Different address - confirm hours':'',r.hours===COURIER_CLOSED?'Listed as closed - confirm delivery':''].filter(Boolean).join(' | '))}</small>`:''}</div><div class="courier-hours"><span>Working hours</span><b>${esc(r.hours||'Not recorded')}</b></div><label class="courier-time"><span>Delivery time</span><input data-courier-field="time" type="text" value="${esc(r.time)}" placeholder="09:00-10:00"></label><div class="courier-flags"><label class="courier-check"><input type="checkbox" data-courier-field="priority" ${r.priority?'checked':''}>Priority</label><label><span>Boxes</span><input type="number" min="1" step="1" inputmode="numeric" data-courier-field="boxes" value="${esc(r.boxes||'')}" placeholder="Optional"></label></div><label class="courier-note"><span>Courier notes</span><textarea rows="2" data-courier-field="note" placeholder="Optional">${esc(r.note)}</textarea></label></div>`).join('');
+}
+function courierMergeRows(fresh,old){
+  const previous=new Map(old.map(r=>[r.key,r]));
+  return fresh.map(r=>{
+    const p=previous.get(r.key);
+    if(!p)return {...r,selected:false,priority:false,boxes:'',originalTime:r.time,originalNote:r.note};
+    return {...r,selected:p.selected,priority:p.priority,boxes:p.boxes,time:p.time!==p.originalTime?p.time:r.time,note:p.note!==p.originalNote?p.note:r.note,originalTime:r.time,originalNote:r.note};
+  });
+}
+async function courierRefresh({keep=true,preview=false}={}){
+  const date=courierEl('courier-date').value;
+  if(!courierDateValid(date)){courierState.request++;courierState.busy=false;courierInvalidate();courierEl('courier-rows').innerHTML='';courierEl('courier-status').textContent='Choose a valid dispatch date';courierEl('courier-prepare').disabled=true;return false;}
+  const sameDate=date===courierState.date,request=++courierState.request;
+  const priorSignature=sameDate?courierState.signature:'';
+  courierInvalidate();
+  courierState.busy=true;
+  courierEl('courier-status').textContent='Refreshing confirmed deliveries...';
+  courierEl('courier-prepare').disabled=true;
+  if(!sameDate)courierEl('courier-rows').innerHTML='';
+  try{
+    const [orders,clients,catalog]=await Promise.all([fbGetOrders(),fbGetClients(),fbGetCatalog()]);
+    if(request!==courierState.request)return false;
+    const data=courierCandidates({date,orders,clients,catalog});
+    const signature=courierSignature(data);
+    courierState.rows=courierMergeRows(data.rows,keep&&sameDate?courierState.rows:[]);
+    courierState.date=date;courierState.data=data;courierState.signature=signature;
+    if(!sameDate)courierEl('courier-pickup').value='';
+    courierRenderRows();courierShowSent();
+    const changed=!!priorSignature&&priorSignature!==signature;
+    courierEl('courier-status').textContent=[data.rows.length+' destinations',data.unknownMethod?data.unknownMethod+' confirmed orders with missing delivery method excluded':'',changed?'Dispatch changed - review the list':''].filter(Boolean).join(' | ');
+    if(preview&&changed){showToast('Dispatch changed. Review and preview again.');return false;}
+    return true;
+  }catch(error){
+    if(request===courierState.request){console.error(error);courierEl('courier-status').textContent='Could not refresh deliveries. Retry before sharing.';courierState.data=null;courierState.signature='';courierState.rows=[];courierEl('courier-rows').innerHTML='';}
+    return false;
+  }finally{if(request===courierState.request){courierState.busy=false;courierEl('courier-prepare').disabled=false;}}
+}
+window.adminOpenCourierList=function(){
+  const from=courierEl('order-date-from')?.value,to=courierEl('order-date-to')?.value;
+  const tomorrow=new Date();tomorrow.setDate(tomorrow.getDate()+1);
+  const date=from&&from===to&&courierDateValid(from)?from:adminLocalDateISO(tomorrow);
+  courierEl('courier-date').value=date;
+  courierEl('courier-modal').classList.add('open');
+  courierRefresh({keep:true});
+};
+window.adminCourierRefresh=()=>courierRefresh({keep:true});
+window.adminCourierChangeDate=function(){courierEl('courier-pickup').value='';courierRefresh({keep:false});};
+window.adminCourierSelect=function(value){
+  if(courierState.busy)return;
+  courierState.rows.forEach(r=>r.selected=value);courierRenderRows();courierInvalidate();
+};
+window.adminCourierPreview=async function(){
+  if(courierState.busy)return;
+  if(!await courierRefresh({keep:true,preview:true}))return;
+  try{
+    const doc=courierDocument(courierState.date,courierEl('courier-pickup').value,courierState.rows);
+    courierState.snapshot={doc,signature:courierState.signature};
+    courierEl('courier-preview').textContent=courierWhatsAppText(doc);
+    courierEl('courier-preview').hidden=false;
+    courierEl('courier-export').hidden=false;
+  }catch(error){showToast(error.message);}
+};
+window.adminCourierCopy=async function(){
+  if(!courierState.snapshot)return;
+  try{await navigator.clipboard.writeText(courierWhatsAppText(courierState.snapshot.doc));showToast('Courier list copied');}
+  catch(e){const sel=window.getSelection(),range=document.createRange();range.selectNodeContents(courierEl('courier-preview'));sel.removeAllRanges();sel.addRange(range);showToast('Select and copy the preview');}
+};
+window.adminCourierWhatsApp=function(){
+  if(!courierState.snapshot)return;
+  window.open('https://wa.me/?text='+encodeURIComponent(courierWhatsAppText(courierState.snapshot.doc)),'_blank','noopener,noreferrer');
+};
+window.adminCourierPDF=function(){
+  if(!courierState.snapshot)return;
+  const win=window.open('','_blank');
+  if(!win){showToast('Allow popups to open the print view');return;}
+  win.opener=null;
+  win.document.open();win.document.write(courierPrintHtml(courierState.snapshot.doc));win.document.close();win.focus();
+};
+window.adminCourierMarkSent=function(){
+  const snap=courierState.snapshot;if(!snap)return;
+  if(!confirm('Mark this exact version as sent? Do this only after you have shared it. The copy is saved in this browser only.'))return;
+  try{
+    localStorage.setItem('lookin.courier.sent.'+snap.doc.date,JSON.stringify({...snap,sentAt:new Date().toISOString()}));
+    // Keep at most 30 days of sent logistics documents on this device.
+    const cutoff=new Date();cutoff.setDate(cutoff.getDate()-30);
+    const min=adminLocalDateISO(cutoff);
+    for(const key of Object.keys(localStorage))if(key.startsWith('lookin.courier.sent.')&&key.slice('lookin.courier.sent.'.length)<min)localStorage.removeItem(key);
+    courierShowSent();showToast('Sent copy saved on this device');
+  }catch(error){console.error(error);showToast('Could not save sent copy');}
+};
+window.adminCourierClearSent=function(){
+  if(!confirm('Remove the saved sent copy for this date from this browser?'))return;
+  try{localStorage.removeItem('lookin.courier.sent.'+courierState.date);courierShowSent();}catch(e){showToast('Could not clear sent copy');}
+};
+function courierHandleInput(event){
+  const input=event.target;
+  const field=input.dataset?.courierField;
+  const index=input.closest('[data-courier-index]')?.dataset.courierIndex;
+  if(field&&index!==undefined){
+    const row=courierState.rows[Number(index)];
+    if(row&&['selected','priority','time','note','boxes'].includes(field))row[field]=input.type==='checkbox'?input.checked:input.value;
+    courierInvalidate();
+  }else if(input.id==='courier-pickup')courierInvalidate();
+}
+document.getElementById('courier-modal').addEventListener('input',courierHandleInput);
+/* END LOOKIN COURIER LIST V1 */
+
+
 window.openClientModal = async id => {
   document.getElementById('cm-title').textContent=id?'Edit client':'Add client';
   document.getElementById('cm-id').value=id||'';
@@ -9789,6 +10112,8 @@ window.openClientModal = async id => {
     document.getElementById('cm-delivery-method').value=c.deliveryMethod||'delivery';
     document.getElementById('cm-delivery-fee').value=c.deliveryFee??'';
     document.getElementById('cm-delivery-notes').value=c.deliveryNotes||'';
+    document.getElementById('cm-commercial-name').value=c.commercialName||'';
+    adminCourierRenderHours(c);
     document.getElementById('cm-invoice').value=c.invoiceDetails||'';
     document.getElementById('cm-invoice-sheet-url').value=c.invoiceSheetUrl||'';
     document.getElementById('cm-invoice-data-sheet').value=c.invoiceDataSheet||'';
@@ -9810,6 +10135,8 @@ window.openClientModal = async id => {
   } else {
     ['cm-login','cm-pass','cm-name','cm-phone','cm-contact-person','cm-contact-phone','cm-address','cm-delivery-fee','cm-delivery-notes','cm-invoice','cm-invoice-sheet-url','cm-invoice-data-sheet','cm-invoice-prefix','cm-invoice-folder-url','cm-notes'].forEach(i=>document.getElementById(i).value='');
     document.getElementById('cm-delivery-method').value='delivery';
+    document.getElementById('cm-commercial-name').value='';
+    adminCourierRenderHours(null);
     document.getElementById('cm-payment').value='';
     document.getElementById('cm-lang').value='es';
     document.getElementById('cm-disc').value='0';document.getElementById('cm-coeff').value='1';document.getElementById('cm-group').value='retail';
@@ -9933,6 +10260,8 @@ window.saveClient = async () => {
       return Number.isFinite(n) ? n : 0;
     })(),
     deliveryNotes:document.getElementById('cm-delivery-notes').value.trim(),
+    commercialName:document.getElementById('cm-commercial-name').value.trim(),
+    ...adminCourierHoursPatch(),
     invoiceDetails:document.getElementById('cm-invoice').value.trim(),
     invoiceSheetUrl:document.getElementById('cm-invoice-sheet-url').value.trim(),
     invoiceDataSheet:document.getElementById('cm-invoice-data-sheet').value.trim(),

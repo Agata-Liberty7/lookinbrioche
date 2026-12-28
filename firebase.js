@@ -135,6 +135,30 @@ export async function fbCreateOrderIfAbsent(id, order) {
 export async function fbUpdateOrder(id, data) {
   await updateDoc(doc(db, 'orders', String(id)), data);
 }
+// Complete dispatch and deduct optional inventory atomically, once per order.
+export async function fbCompleteDispatch(id, patch, consume) {
+  const orderRef=doc(db,'orders',String(id));
+  const settingsRef=doc(db,'config/settings');
+  const stamp=new Date().toISOString();
+  return runTransaction(db,async tx=>{
+    const orderSnap=await tx.get(orderRef);
+    if(!orderSnap.exists())throw new Error('Order not found');
+    const order=orderSnap.data();
+    if(order.status==='done')return {order,settings:null};
+    if(order.stockDispatchAt){
+      tx.update(orderRef,patch);
+      return {order:{...order,...patch},settings:null};
+    }
+    const settingsSnap=await tx.get(settingsRef);
+    const remote=settingsSnap.exists()?settingsSnap.data():null;
+    const result=remote?consume(order,remote,Date.parse(stamp)):null;
+    const changes=result?.changes;
+    if(changes)tx.update(settingsRef,changes);
+    const update={...patch,stockDispatchAt:stamp,stockDispatchConsumed:result?.consumed||[]};
+    tx.update(orderRef,update);
+    return {order:{...order,...update},settings:changes?{...remote,...changes}:remote};
+  });
+}
 export async function fbDeleteOrder(id) {
   await deleteDoc(doc(db, 'orders', String(id)));
 }

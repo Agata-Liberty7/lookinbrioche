@@ -293,8 +293,43 @@
     return {items: items.filter(item => item.qty > 0), details};
   }
 
+  /* Prep V4: actual FEFO allocation, no virtual stock or fixed reserve. */
+  function buildTodayPrep({now,today,ingredients,demands,lots}) {
+    const hour=3600000, keyOf=x=>JSON.stringify([x.kind,x.key]);
+    return ingredients.map(ingredient=>{
+      const key=keyOf(ingredient);
+      const pool=lots.filter(x=>keyOf(x)===key&&Number.isFinite(x.grams)&&x.grams>0&&Number.isFinite(x.preparedAt)&&x.preparedAt<=now&&Number.isFinite(x.expiresAt)&&x.expiresAt>now&&x.expiresAt>x.preparedAt).map(x=>({...x})).sort((a,b)=>a.expiresAt-b.expiresAt);
+      const days=new Map();
+      const ordered=demands.filter(x=>keyOf(x)===key).sort((a,b)=>a.useAt-b.useAt||Number(a.source==='forecast')-Number(b.source==='forecast'));
+      for(const d of ordered){
+        if(!days.has(d.date))days.set(d.date,{date:d.date,useAt:d.useAt,orders:0,forecast:0,stock:0,prep:0,later:0,add:0,minimum:0,issues:[],allocations:[]});
+        const row=days.get(d.date);row[d.source]+=d.grams;
+        let need=d.grams;
+        for(const lot of pool){
+          if(lot.grams<=0||lot.expiresAt<=d.useAt||lot.preparedAt>d.useAt)continue;
+          const used=Math.min(need,lot.grams);if(!used)continue;
+          lot.grams-=used;need-=used;row.stock+=used;
+          row.allocations.push({grams:used,expiresAt:lot.expiresAt,source:d.source});
+        }
+        if(need<=0)continue;
+        if(d.source==='orders')row.minimum+=need;
+        if(d.mode==='none'){row.add+=need;continue;}
+        if(!['previous_workday','same_day_morning'].includes(d.mode)){row.issues.push('Prep mode not configured');row.later+=need;continue;}
+        if(!(d.lifeHours>0)){row.issues.push('Shelf life not configured or conflicting');row.later+=need;continue;}
+        const morning=Date.parse(d.date+'T06:00:00');
+        if(d.mode==='same_day_morning'&&d.date!==today){row.later+=need;continue;}
+        if(d.date===today&&now>=morning)row.issues.push('Production has already started');
+        if(now+d.lifeHours*hour<=d.useAt){row.later+=need;row.issues.push('Prepare later: shelf life');continue;}
+        row.prep+=need;
+      }
+      const detail=[...days.values()];
+      const sum=k=>detail.reduce((n,r)=>n+r[k],0);
+      return {...ingredient,days:detail,orders:sum('orders'),forecast:sum('forecast'),stock:sum('stock'),prep:sum('prep'),later:sum('later'),add:sum('add'),minimum:detail[0]?.minimum||0};
+    });
+  }
+
   global.LookinPlanningCore = Object.freeze({
     itemKey, aggregateItems, unitsFromItems, mergeFixedAndActualItems, qtyWithSpare, buildPrepProjection,
-    buildProductionHorizon, forecastAdditionalItems, forecastWeightedItems
+    buildProductionHorizon, forecastAdditionalItems, forecastWeightedItems, buildTodayPrep
   });
 })(typeof window !== 'undefined' ? window : globalThis);
