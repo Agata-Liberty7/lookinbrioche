@@ -4962,7 +4962,7 @@ window.adminSaveStockV2=async button=>{
     const settings=await fbMutateProductionStock(remote=>{
     const stock=adminStockSnapshot(remote);
     const item=stock[group]?.[key]||{};
-    if(!adminInventoryEqual(item,local[group]?.[key]||{}))throw new Error('Stock changed on another device. Reload before saving.');
+    if(action==='adjust'&&!adminInventoryEqual(item,local[group]?.[key]||{}))throw new Error('Stock changed on another device. Reload before saving.');
     let lots=adminStockLots(item);
     if(action==='discard')lots=lots.filter(x=>!x.expiresAt||!Number.isFinite(Date.parse(x.expiresAt))||Date.parse(x.expiresAt)>Date.now());
     else if(action==='adjust'){
