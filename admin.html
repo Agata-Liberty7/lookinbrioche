@@ -457,9 +457,15 @@
     background:var(--card2);
   }
 
-  .planning-day.is-closed {
-    opacity:.68;
-  }
+  .planning-day.is-closed {background:var(--card2);background:color-mix(in srgb,var(--bgc) 80%,#888 20%);color:var(--text2);}
+  .planning-day.is-closed .planning-mode,.planning-day.is-closed .planning-day-date {color:var(--text2);}
+  .planning-day.is-closed .planning-capacity,.planning-day.is-closed .planning-open-day {opacity:.55;}
+  .planning-holiday-button {width:100%;margin-top:5px;font-size:11px;}
+.planning-day.empty-closed-day .planning-capacity,.planning-day.empty-closed-day .planning-open-day,.planning-day.empty-closed-day .lookin-prod-detail {display:none!important;}
+  .planning-holiday-strip {margin:0 16px 10px;display:flex;gap:6px;flex-wrap:wrap;}
+  .planning-holiday-strip[hidden]{display:none;}
+  .planning-holiday-strip span {background:var(--card2);background:color-mix(in srgb,var(--bgc) 80%,#888 20%);color:var(--text2);border:1px solid var(--border);border-radius:6px;padding:4px 8px;font-size:12px;}
+
 
   .planning-day.has-warning {
     box-shadow:inset 0 3px 0 var(--brand);
@@ -797,6 +803,14 @@
 .orders-dispatch-summary>summary:focus-visible{outline:2px solid var(--text3);outline-offset:3px}
 .orders-dispatch-summary .production-section{margin-top:12px}
 .orders-shift-note{padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--card,#24150e);font-size:12px;line-height:1.55}.orders-shift-note-heading{font-weight:750;color:var(--text)}.orders-shift-note-detail{margin-top:3px;color:var(--text3);overflow-wrap:anywhere}
+
+.prep-v5-date-row .prep-deficit,.prep-v5-summary .prep-deficit{color:#c03422!important;font-weight:700}
+html.dark .prep-v5-date-row .prep-deficit,html.dark .prep-v5-summary .prep-deficit,html.dark .prep-v5-total .prep-deficit{color:#ff846f!important}
+.prep-v5-total .prep-deficit{color:#c03422!important}
+#planning-production-warning .planning-alert{font-size:13px;border:1px solid #b98636;padding:8px 10px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.planning-complete-action{width:100%;margin-top:8px}
+.prep-v5-date-row .prep-covered,.prep-v5-summary .prep-covered,.prep-v5-total .prep-covered{color:var(--text)!important}
+.planning-off-day{opacity:.65;background:color-mix(in srgb,var(--card2) 65%,#888 35%)!important;color:var(--text2)!important}.production-completed .planning-day-head{opacity:.7}
 </style>
   <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32-v7.png">
   <link rel="shortcut icon" type="image/png" href="/icons/favicon-32-v7.png">
@@ -832,7 +846,7 @@
 }
 </style>
 
-<script src="planning-core.js?v=2"></script>
+<script src="planning-core.js?v=3"></script>
 
 <style>
   /* LOOKIN CLIENT STABLE CHECKBOX VISUAL V3 */
@@ -1646,6 +1660,8 @@ html.dark #planning-stock-content .stock-expired>summary{color:#e2a38e}
       </button>
     </div>
 
+    <div id="planning-production-warning" style="margin:0 16px 10px" hidden></div>
+    <div id="planning-holiday-strip" class="planning-holiday-strip" hidden></div>
     <div id="planning-stock-view" style="display:none">
       <div id="planning-stock-content" style="margin:0 16px 16px"></div>
     </div>
@@ -1944,7 +1960,6 @@ html.dark #planning-stock-content .stock-expired>summary{color:#e2a38e}
       <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-end;margin-bottom:12px;flex-wrap:wrap">
         <div>
           <div style="font-size:12px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.5px">Chart</div>
-          <div style="font-size:12px;color:var(--text3);margin-top:3px">Choose what to show</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <select id="stats-chart-data" style="width:auto;min-width:210px">
@@ -2380,9 +2395,17 @@ html.dark #planning-stock-content .stock-expired>summary{color:#e2a38e}
 <div id="toast" class="toast"></div>
 <script src="i18n.js"></script>
 <script src="core.js"></script>
+<script>
+// Admin numbers use Spanish separators independently of storefront display.
+formatPrice = function(n) {
+  const cur=CURRENCIES[getSettings().currency]||CURRENCIES.EUR;
+  const value=new Intl.NumberFormat('es-ES',{useGrouping:'always',minimumFractionDigits:2,maximumFractionDigits:2}).format(n);
+  return cur.pos==='before'?cur.symbol+value:value+'\u00a0'+cur.symbol;
+};
+</script>
 <script type="module">
 import { fbMutateProductionStock, fbGetSettings, fbSaveSettings, fbGetCatalog, fbSaveProduct, fbDeleteProduct,
-         fbGetOrders, fbCreateOrderIfAbsent, fbUpdateOrder, fbCompleteDispatch, fbDeleteOrder, fbListenOrders,
+         fbGetOrders, fbCreateOrderIfAbsent, fbUpdateOrder, fbCompleteDispatch, fbCompleteProduction, fbSetProductionHoliday, fbDeleteOrder, fbListenOrders,
          fbGetClients, fbSaveClient, fbDeleteClient,
          fbGetProductionRoute, fbSaveProductionRoute } from './firebase.js';
 
@@ -2755,8 +2778,10 @@ window.switchTab = tab => {
   if(tab==='orders')   renderOrders(false);
   if(tab==='planning') {
     _planningView = 'rolling';
+    adminPlanningOverrideStart='';_planningMobileDayIndex=0;
     _planningWeekOffset = 0;
     renderWeeklyPlanning();
+    adminRefreshPlanningSettings();
   }
   if(tab==='catalog')  { fbGetCatalog().then(d=>{_catalog=d;renderCatalog();}); }
   if(tab==='clients')  { fbGetClients().then(d=>{_clients=d;renderClients();}); }
@@ -3112,11 +3137,11 @@ function adminProductionWeightText(value) {
 
   if (grams >= 1000) {
     return `${(grams / 1000).toLocaleString('es-ES', {
-      maximumFractionDigits: 2
+      useGrouping:'always',maximumFractionDigits: 3
     })} kg`;
   }
 
-  return `${Math.round(grams)} g`;
+  return `${new Intl.NumberFormat('es-ES',{useGrouping:'always',maximumFractionDigits:0}).format(grams)} g`;
 }
 
 
@@ -3191,18 +3216,59 @@ function adminProductionModeLabel(mode) {
   return 'Horno';
 }
 
-function adminProductionDayConfig(value) {
+function adminBaseProductionDayConfig(value, settings=getSettings()) {
   const weekday = adminWeekdayKey(value);
 
   if (!weekday) return null;
 
   return (
-    adminProductionWeekSettings()?.[weekday] ||
+    adminProductionWeekSettings(settings)?.[weekday] ||
     null
   );
 }
 
+function adminProductionDayConfig(value, settings=getSettings()) {
+  const config=adminBaseProductionDayConfig(value,settings);
+  const override=settings?.productionHolidays?.[value];
+  if(override===true)return {...config,mode:'off',capacity:null,holiday:true};
+  // An individual override opens the date; it never grants kitchen access.
+  // Legacy oven/fry/mixed values are all treated as the same open flag.
+  if(['oven','fry','mixed'].includes(override)){
+    const mode=config?.mode==='off'?'oven':config?.mode;
+    return {...config,mode,capacity:mode==='mixed'?120:config?.capacity??null,temporary:false};
+  }
+  return config;
+}
+function adminFixedOccurrenceDayConfig(date,settings=getSettings()){
+  const base=adminBaseProductionDayConfig(date,settings);
+  const override=settings.productionHolidays?.[date];
+  if(override===true)return base?.mode==='off'?{...base,mode:'oven'}:base;
+  return adminProductionDayConfig(date,settings);
+}
+function adminFixedPlanTargetDate(origin, settings=getSettings()) {
+  if(!adminValidManualDispatchDate(origin))return '';
+  if(settings.productionHolidays?.[origin]!==true)return adminProductionDayConfig(origin,settings)?.mode==='off'?'':origin;
+  for(let i=1;i<=35;i++){
+    const date=adminAddDateDays(origin,i);
+    if(['oven','fry','mixed'].includes(adminProductionDayConfig(date,settings)?.mode))return date;
+  }
+  return '';
+}
+function adminFixedPlanOrigin(order) {
+  const cid=String(order?.customer?.userId||'');
+  const key=String(order?.fixedPlanKey||'');
+  const origin=key.startsWith(cid+'::')?key.slice(cid.length+2):'';
+  return cid&&adminValidManualDispatchDate(origin)?origin:'';
+}
+function adminIsTransferredFixedOrder(order) {
+  const origin=adminFixedPlanOrigin(order);
+  return !!origin&&order.delivery?.date!==origin;
+}
 function adminClientFixedPlanRule(client, date) {
+  if(adminProductionDayConfig(date)?.mode==='off')return null;
+  return adminOriginalFixedPlanRule(client,date);
+}
+function adminOriginalFixedPlanRule(client, date) {
   const weekday = adminWeekdayKey(date);
 
   if (!weekday) return null;
@@ -3305,7 +3371,7 @@ function adminFixedPlanItemsForDate(
   }
 
   const dayConfig =
-    adminProductionDayConfig(date);
+    adminFixedOccurrenceDayConfig(date);
 
   if (
     !dayConfig ||
@@ -3491,7 +3557,84 @@ function adminProductionOrderItemsForDate(date) {
   return {orders, shifted, manualShifted, unresolved};
 }
 
+// 29 December is an explicit, no-deduction migration baseline.
+const PRODUCTION_TRACKING_START='2026-12-29';
+function adminProductionCompleted(date,settings=getSettings()) {
+  return date<PRODUCTION_TRACKING_START || !!settings.productionCompletions?.[date];
+}
+function adminOpenProductionDates(today=adminDateOnlyKey(new Date())) {
+  const dates=[];
+  for(let date=PRODUCTION_TRACKING_START;date<=today;date=adminAddDateDays(date,1)){
+    if(adminProductionCompleted(date)||(date!==PRODUCTION_TRACKING_START&&adminProductionDayConfig(date)?.mode==='off'))continue;
+    if(date===PRODUCTION_TRACKING_START||adminBuildProductionDayPlan(date).occupiedUnits>0)dates.push(date);
+  }
+  return dates;
+}
+function adminNextOpenProductionDate(date) {
+  for(let i=0;i<366;i++){
+    const d=adminAddDateDays(date,i);
+    if(!adminProductionCompleted(d)&&['oven','fry','mixed'].includes(adminProductionDayConfig(d)?.mode))return d;
+  }
+  return date;
+}
+let adminProductionClosing=false;
+window.adminCompleteProductionDay=async date=>{
+  if(adminCalendarSaving||adminProductionClosing||adminPrepReadySaving||adminStockSaving||adminProductionCompleted(date)||date>adminDateOnlyKey(new Date()))return;
+  const plan=adminBuildProductionDayPlan(date);
+  const baseline=date===PRODUCTION_TRACKING_START;
+  if(!baseline&&(plan.dayConfig.mode==='off'||!plan.plannedItems.length||plan.pendingAssortment>0||plan.unresolvedRoutingProducts?.length||plan.incompatibleProducts?.length)){showToast('Resolve production plan first');return;}
+  const older=adminOpenProductionDates().find(d=>d<date);
+  if(older){showToast('Close '+older+' first');return;}
+  if(!confirm(baseline?'Close 29 December without deduction? Enter actual stock after closing.':'Complete '+date+' and deduct planned usage? Correct physical stock AFTER completion.'))return;
+  adminProductionClosing=true;
+  try{
+    // Settings is shared with the storefront: store only production totals, not customer/order data.
+    const snapshot={...plan,confirmedOrders:[],fixedClientRows:[],plannedItems:plan.plannedItems.map(i=>({id:String(i.id||i.productId||''),variantKey:String(i.variantKey||'standard'),name:String(i.name||''),sku:String(i.sku||''),weight:String(i.weight||''),qty:Number(i.qty)}))};
+    const settings=await fbCompleteProduction(date,JSON.parse(JSON.stringify(snapshot)),(remote,at)=>baseline?{changes:{},consumed:[],shortfalls:[]}:adminConsumeProductionStock(plan.plannedItems,remote,Math.min(at,Date.parse(date+'T23:59:59'))),baseline,getSettings());
+    saveSettingsCache(settings);
+    _planningView='rolling';adminPlanningOverrideStart='';_planningWeekOffset=0;_planningMobileDayIndex=0;
+    renderWeeklyPlanning();showToast(settings.productionCompletions?.[date]?.shortfalls?.some(x=>!x.unknown)?'Production completed · check stock shortfall':'Production completed');
+  }catch(e){console.error(e);showToast(e.message||'Production completion failed');}
+  finally{adminProductionClosing=false;}
+};
+// A holiday occurrence is separate from the destination day's recurring order.
+// Generated orders keep their source key, including cancellations, so no duplicate
+// can be created on reopening a holiday or on a day with two recurring orders.
+function adminHolidayFixedDemand(date) {
+  const settings=getSettings(), catalog=new Map((_catalog||[]).map(p=>[String(p.id),p]));
+  const items=[], pending=[], fixedRows=[];
+  for(const origin of Object.keys(settings.productionHolidays||{}).sort()){
+    if(settings.productionHolidays[origin]!==true||origin<PRODUCTION_TRACKING_START||origin>=date)continue;
+    if(adminAddDateDays(origin,70)<date)continue;
+    const target=adminFixedPlanTargetDate(origin,settings);
+    if(!target||target>date)continue;
+    for(const client of _clients||[]){
+      const rule=adminOriginalFixedPlanRule(client,origin);
+      if(!rule)continue;
+      const existing=adminFixedOrderExisting(client.id,origin);
+      if(existing&&['confirmed','done','cancelled'].includes(existing.status))continue;
+      const delivery=existing?.delivery?.date;
+      const effectiveTarget=existing&&adminFixedPlanOrigin(existing)===origin&&adminValidManualDispatchDate(delivery)&&delivery!==origin?delivery:target;
+      if(rule.type==='total'){
+        if(date===effectiveTarget)pending.push({clientName:String(client.name||client.login||'Client'),rule,planUnits:rule.qty,actualUnits:0,occupiedUnits:rule.qty});
+        continue;
+      }
+      const occurrence=existing?.items?.length?adminProductionItemsFromOrders([existing]):adminFixedPlanItemsForDate(client,rule,origin);
+      const selected=occurrence.filter(item=>{
+        const technology=adminIsFriedProductionItem(item,catalog)?'fry':'oven';
+        return (adminNextProductionDate(effectiveTarget,technology)||effectiveTarget)===date;
+      });
+      items.push(...selected);
+      const units=adminProductionUnitsFromItems(selected);
+      if(units)fixedRows.push({clientName:String(client.name||client.login||'Client'),rule,planUnits:units,actualUnits:0,occupiedUnits:units});
+    }
+  }
+  return {items,pending,fixedRows};
+}
 function adminBuildProductionDayPlan(date) {
+  const completed=getSettings().productionCompletions?.[date];
+  if(completed?.plan)return completed.plan;
+
   const dayConfig =
     adminProductionDayConfig(date) || {
       mode: 'off',
@@ -3505,6 +3648,7 @@ function adminBuildProductionDayPlan(date) {
   const ordersByClient = new Map();
 
   confirmedOrders.forEach(order => {
+    if(adminIsTransferredFixedOrder(order))return;
     const clientId = String(
       order?.customer?.userId || ''
     ).trim();
@@ -3638,7 +3782,7 @@ function adminBuildProductionDayPlan(date) {
 
     if (
       clientId &&
-      handledClientIds.has(clientId)
+      handledClientIds.has(clientId) && !adminIsTransferredFixedOrder(order)
     ) {
       return;
     }
@@ -3655,6 +3799,12 @@ function adminBuildProductionDayPlan(date) {
 
     plannedItems.push(...items);
   });
+
+  const holidayDemand=adminHolidayFixedDemand(date);
+  plannedItems.push(...holidayDemand.items);
+  const holidayUnits=adminProductionUnitsFromItems(holidayDemand.items);
+  fixedUnits+=holidayUnits;occupiedUnits+=holidayUnits;fixedClientRows.push(...holidayDemand.fixedRows);
+  for(const row of holidayDemand.pending){fixedClientRows.push(row);fixedUnits+=row.planUnits;occupiedUnits+=row.planUnits;pendingAssortment+=row.planUnits;}
 
   const confirmedUnits =
     confirmedOrders.reduce(
@@ -3863,7 +4013,7 @@ function adminAddDateDays(value, amount) {
 function adminPreviousWorkingDay(value) {
   for (
     let offset = 1;
-    offset <= 7;
+    offset <= 35;
     offset += 1
   ) {
     const candidate =
@@ -4747,7 +4897,7 @@ function adminRenderStock() {
   const now=Date.now();
   const fmt=v=>v&&Number.isFinite(Date.parse(v))?new Date(v).toLocaleString('en-GB',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'}):'Unknown';
   const entries=[{group:'dough',key:'brioche',label:'Masa brioche'},{group:'dough',key:'levadura',label:'Masa de levadura'},...fillings.map(x=>({group:'fillings',key:x.key,label:x.label}))];
-  const weight=n=>n>=1000?Number((n/1000).toFixed(3))+' kg':n+' g';
+  const weight=n=>new Intl.NumberFormat('es-ES',{useGrouping:'always',maximumFractionDigits:n>=1000?3:0}).format(n>=1000?n/1000:n)+(n>=1000?' kg':' g');
   const row=({group,key,label},expired=false)=>{
     const item=stock[group]?.[key]||{}, lots=adminStockLots(item), totals=adminStockTotals(item,now);
     const lives=group==='fillings'?adminStockLives(key):[adminDoughShelfLifeHours(key)].filter(Boolean);
@@ -4790,7 +4940,7 @@ function adminInventoryCanonical(value) {
 function adminInventoryEqual(a,b){return JSON.stringify(adminInventoryCanonical(a))===JSON.stringify(adminInventoryCanonical(b));}
 let adminStockSaving=false;
 window.adminSaveStockV2=async button=>{
-  if(adminStockSaving)return;
+  if(adminCalendarSaving||adminStockSaving||adminProductionClosing)return;
   const row=button.closest('[data-stock-row]');if(!row)return;
   const {group,key}=row.dataset, action=row.querySelector('[data-action]').value;
   const raw=row.querySelector('[data-grams]').value.trim(), grams=Number(raw);
@@ -4802,6 +4952,7 @@ window.adminSaveStockV2=async button=>{
   if(action==='add'&&grams>0&&(!Number.isFinite(start)||start>Date.now()||!Number.isFinite(expiry)||expiry<=start)){showToast('Enter valid preparation and expiry dates');return;}
   const lotIndex=Number(row.dataset.lotIndex);
   const lotExpected=row.dataset.lotExpected;
+  if(action==='adjust'&&adminOpenProductionDates().length&&!confirm('Production is still open. Close it before adjusting physical stock to avoid double deduction. Continue anyway?'))return;
   if(action==='adjust'&&(!lotExpected||!Number.isSafeInteger(lotIndex)||lotIndex<0)){showToast('Select an existing stock line');return;}
   adminStockSaving=true;button.disabled=true;
   try{
@@ -4835,6 +4986,15 @@ window.adminSaveStockV2=async button=>{
 };
 
 let _planningMode = 'production';
+let adminPlanningRefreshVersion=0;
+async function adminRefreshPlanningSettings(){
+  const version=++adminPlanningRefreshVersion, before=getSettings();
+  try{
+    const [remote,orders]=await Promise.all([fbGetSettings(),fbGetOrders()]);
+    if(version!==adminPlanningRefreshVersion||before!==getSettings()||adminCalendarSaving||adminProductionClosing||adminStockSaving||adminPrepReadySaving||!document.getElementById('tab-planning')?.classList.contains('active'))return;
+    if(remote){saveSettingsCache({...before,...remote});_orders=orders;renderWeeklyPlanning();}
+  }catch(e){console.error('Planning refresh failed',e);showToast('Planning refresh failed');}
+}
 
 window.setPlanningMode = mode => {
   if (!['production', 'prep', 'stock'].includes(mode)) return;
@@ -4844,13 +5004,14 @@ window.setPlanningMode = mode => {
     if(['Next 7 days','This week'].includes(button.textContent.trim()))button.hidden=mode==='stock';
   });
   renderWeeklyPlanning();
+  adminRefreshPlanningSettings();
 };
 
 let _planningWeekOffset = 0;
 let _planningView = 'rolling';
 
 function adminPlanningWeekStart(offset = 0) {
-  const date = new Date();
+  const date = _planningView==='rolling'?new Date((adminPlanningOverrideStart||adminOpenProductionDates()[0]||adminNextOpenProductionDate(adminDateOnlyKey(new Date())))+'T12:00:00'):new Date();
 
   date.setHours(
     12,
@@ -4908,7 +5069,15 @@ function adminPlanningModeLabel(mode) {
   return 'Oven';
 }
 
+window.adminViewUnclosedProduction=()=>{
+  const date=adminOpenProductionDates()[0];if(!date)return;
+  _planningView='rolling';_planningWeekOffset=0;_planningMobileDayIndex=0;
+  adminPlanningOverrideStart=date;window.setPlanningMode('production');
+};
+let adminPlanningOverrideStart='';
 window.setPlanningRolling = () => {
+  adminPlanningOverrideStart='';_planningMobileDayIndex=0;
+
   _planningView = 'rolling';
   _planningWeekOffset = 0;
 
@@ -4917,6 +5086,7 @@ window.setPlanningRolling = () => {
 
 window.setPlanningCalendarWeek = () => {
   _planningView = 'calendar';
+  adminPlanningOverrideStart='';_planningMobileDayIndex=0;
   _planningWeekOffset = 0;
 
   renderWeeklyPlanning();
@@ -5006,6 +5176,7 @@ window.adminPlanningShowMobileDay = () => {
         ?.textContent.trim() || '';
 
     b.textContent = weekday + ' ' + shortDate;
+    if(card.classList.contains('is-closed'))b.classList.add('planning-off-day');
 
     b.setAttribute(
       'aria-pressed',
@@ -5147,11 +5318,14 @@ window.adminPreviewPrepForecast = () => {
   return result;
 };
 
+function adminPrepHorizon(){return localStorage.getItem('lookin-prep-days')==='1'?1:2;}
+window.adminSetPrepHorizon=days=>{localStorage.setItem('lookin-prep-days',String(days===1?1:2));renderWeeklyPlanning();};
 function adminPrepTodaySnapshot(now=new Date()) {
   const settings=getSettings(), stock=adminStockSnapshot(settings);
   const today=adminDateOnlyKey(now);
   const catalog=new Map((_catalog||[]).map(p=>[String(p.id),p])), core=window.LookinPlanningCore;
-  const dates=core.buildProductionHorizon({today,minutes:now.getHours()*60+now.getMinutes(),dayConfig:adminProductionDayConfig});
+  const first=adminOpenProductionDates(today)[0]||today;
+  const dates=core.buildProductionHorizon({today:first,minutes:0,days:adminPrepHorizon(),dayConfig:date=>adminProductionCompleted(date)?{mode:'off'}:adminProductionDayConfig(date)});
   const warnings=new Set(), lots=[], demands=[];
   const ingredients=[...['brioche','levadura'].map(key=>({kind:'dough',key,label:key==='brioche'?'Masa brioche':'Masa de levadura',lifeHours:adminDoughShelfLifeHours(key,settings)})),...adminVisibleFillings().map(x=>({kind:'filling',key:x.key,label:x.label,lifeHours:adminStockLives(x.key).length===1?adminStockLives(x.key)[0]:null}))];
   for(const x of ingredients){
@@ -5174,7 +5348,7 @@ function adminPrepTodaySnapshot(now=new Date()) {
           const ingredient=ingredientMap.get(JSON.stringify([kind,key]));
           if(!ingredient){warnings.add(day.date+': '+kind+' not assigned for '+(p.internalName||p.name||p.id));return;}
           if(!Number.isFinite(grams)||grams<=0)return;
-          demands.push({kind,key,date:day.date,useAt:Date.parse(day.date+'T10:00:00'),source,grams,mode,lifeHours:ingredient.lifeHours});
+          demands.push({kind,key,date:day.date,useAt:Math.max(now.getTime(),Date.parse(day.date+'T10:00:00')),source,grams,mode,lifeHours:ingredient.lifeHours});
         };
         const dg=Number(adminProductionDoughPerPiece(item,catalog)), fg=Number(adminProductionFillingPerPiece(item,catalog));
         const key=adminProductProductionMode(p)==='fry'?'levadura':'brioche';
@@ -5183,7 +5357,7 @@ function adminPrepTodaySnapshot(now=new Date()) {
       }
     }
   }
-  const rows=core.buildTodayPrep({now:now.getTime(),today,ingredients,demands,lots});
+  const rows=core.buildTodayPrep({now:now.getTime(),today,workingToday:adminProductionDayConfig(today,settings)?.mode!=='off',ingredients,demands,lots});
   return {today,dates,rows,warnings:[...warnings]};
 }
 window.adminPreviewTodayPrep=()=>{
@@ -5198,7 +5372,7 @@ function adminPrepReadyButton(r,esc){
   const settings=getSettings(), group=r.kind==='dough'?'dough':'fillings';
   const expected=adminStockSnapshot(settings)[group]?.[r.key]||{};
   const records=settings?.prepCompletions?.[id]||[];
-  adminPrepReadyRows.set(id,{...r,expected,revision:records.length});
+  adminPrepReadyRows.set(id,{...r,expected,revision:records.length,calendarRevision:Number(settings.productionCalendarRevision||0)});
   return `<button type="button" class="btn btn-sm btn-outline" data-prep-ready="${esc(id)}" onclick="adminPrepOpenReady(this)">Mark ready</button><div data-prep-ready-form hidden style="margin-top:5px"><label>Actual prepared weight, g<input type="number" min="1" step="1" placeholder="Enter actual weight" data-prep-grams></label><label>Prepared at<input type="datetime-local" data-prep-time></label><button type="button" class="btn btn-sm btn-primary" onclick="adminPrepConfirmReady(this)">Confirm &amp; add to Stock</button> <button type="button" class="btn btn-sm btn-outline" onclick="this.closest('[data-prep-ready-form]').hidden=true">Cancel</button></div>`;
 }
 window.adminPrepOpenReady=button=>{
@@ -5207,7 +5381,7 @@ window.adminPrepOpenReady=button=>{
   form.hidden=false;form.querySelector('[data-prep-time]').value=adminStockLocalTime(Date.now());
 };
 window.adminPrepConfirmReady=async button=>{
-  if(adminPrepReadySaving||adminStockSaving)return;
+  if(adminCalendarSaving||adminPrepReadySaving||adminStockSaving||adminProductionClosing)return;
   const form=button.closest('[data-prep-ready-form]');
   const id=form?.previousElementSibling?.dataset.prepReady;
   const r=adminPrepReadyRows.get(id);if(!r)return;
@@ -5220,6 +5394,7 @@ window.adminPrepConfirmReady=async button=>{
   try{
     const group=r.kind==='dough'?'dough':'fillings';
     const settings=await fbMutateProductionStock(remote=>{
+      if(Number(remote.productionCalendarRevision||0)!==r.calendarRevision||remote.productionCompletions?.[r.targetDate]||remote.productionHolidays?.[r.targetDate]===true)throw new Error('Calendar changed. Reload Prep.');
       const stock=adminStockSnapshot(remote),item=stock[group]?.[r.key]||{};
       const completions={...(remote.prepCompletions||{})};
       const records=completions[id]||[];
@@ -5246,27 +5421,20 @@ function adminRenderPrepWeek(grid,start,end){
   const expanded=new Set([...grid.querySelectorAll('details[data-prep-key][open]')].map(x=>x.dataset.prepKey));
   let p;try{p=adminPrepTodaySnapshot();}catch(e){console.error(e);grid.innerHTML='<div class="info-box">'+adminEscape(e.message)+'</div>';return;}
   const esc=adminEscape, date=x=>x?adminPlanningShortDate(x):'—';
-  const weight=x=>new Intl.NumberFormat('en-GB',{maximumFractionDigits: x>=1000?3:2}).format(x>=1000?x/1000:x)+(x>=1000?' kg':' g');
+  const weight=x=>new Intl.NumberFormat('es-ES',{useGrouping:'always',maximumFractionDigits: x>=1000?3:0}).format(x>=1000?x/1000:x)+(x>=1000?' kg':' g');
   const range=document.getElementById('planning-range');if(range)range.textContent='Today · '+date(p.today);
   const row=r=>{
     const key=r.kind+'|'+r.key;
     const prepDays=r.days.filter(d=>d.prep>0);
     const latest=prepDays[prepDays.length-1];
     const ready=latest?adminPrepReadyButton({...r,make:Math.ceil(r.prep),targetDate:latest.date,prepDay:p.today,useAt:latest.useAt,issue:null},esc):'';
-    const actions=[];
-    if(!r.recorded)actions.push('Check stock');
-    if(r.prep>0)actions.push('Prepare today');
-    if(r.later>0)actions.push('Prepare later'+(r.prep||r.add?' '+weight(r.later):''));
-    if(r.add>0)actions.push('Replenish'+(r.prep?' '+weight(r.add):''));
-    if(!r.prep&&!r.later&&!r.add&&r.recorded)actions.push('Check stock · Covered');
-    const amount=r.prep||r.add||r.later||r.orders;
-    const actionToday=r.prep>0||r.add>0;
-    const detail=r.days.map(d=>`<div class="prep-v5-date-row"><b>${esc(date(d.date))}</b><span>${weight(d.orders)}</span><span>${r.recorded?weight(d.stock):'—'}</span><b>${weight(d.prep)}</b></div>${d.later||d.add||d.issues.length||d.allocations.length?`<div class="prep-v5-notes">${[d.later?'Prepare later: '+weight(d.later):'',d.add?'Replenish: '+weight(d.add):'',...new Set(d.issues)].filter(Boolean).map(x=>`<div>${esc(x)}</div>`).join('')}${d.allocations.map(l=>`<div>${weight(l.grams)} · Use by ${esc(new Date(l.expiresAt).toLocaleString('en-GB'))}</div>`).join('')}</div>`:''}`).join('');
-    return `<details data-prep-key="${esc(key)}" ${expanded.has(key)?'open':''}><summary class="prep-v4-line prep-v5-summary"><b>${esc(r.label)}<small>${esc(actions.join(' · '))}</small></b><b class="prep-v5-amount${actionToday?'':' prep-v6-neutral'}">${weight(amount)}</b><span class="prep-v5-chevron" aria-hidden="true"></span></summary><div class="prep-v4-detail prep-v5-detail"><div class="prep-v5-date-row prep-v5-head"><span>Date</span><span>Required</span><span>Stock</span><span>Prepare</span></div>${detail}${!r.recorded?'<small>Stock not recorded — verify physical quantity.</small>':''}<div class="prep-v5-total"><b>Prepare today</b><b>${weight(r.prep)}</b></div>${ready?`<div class="prep-v5-ready">${ready}</div>`:''}</div></details>`;
+    const amount=r.recorded?(r.balance>0?'+':r.balance<0?'−':'')+weight(Math.abs(r.balance)):'—';
+    const detail=r.days.map(d=>`<div class="prep-v5-date-row"><b>${esc(date(d.date))}</b><span>${weight(d.orders)}</span><span class="${r.recorded&&d.availableStock<d.orders?'prep-deficit':'prep-covered'}">${r.recorded?weight(d.availableStock):'—'}</span><b class="${d.prep>0?'prep-deficit':'prep-covered'}">${weight(d.prep)}</b></div>${d.later||d.add||d.issues.length?`<div class="prep-v5-notes">${[d.later?'Prepare later: '+weight(d.later):'',d.add?'Replenish: '+weight(d.add):'',...new Set(d.issues)].filter(Boolean).map(x=>`<div>${esc(x)}</div>`).join('')}</div>`:''}`).join('');
+    return `<details data-prep-key="${esc(key)}" ${expanded.has(key)?'open':''}><summary class="prep-v4-line prep-v5-summary"><b>${esc(r.label)}</b><b class="prep-v5-amount ${!r.recorded?'prep-v6-neutral':r.balance<0?'prep-deficit':'prep-covered'}">${amount}</b><span class="prep-v5-chevron" aria-hidden="true"></span></summary><div class="prep-v4-detail prep-v5-detail"><div class="prep-v5-date-row prep-v5-head"><span>Date</span><span>Required</span><span>Stock</span><span>Prepare</span></div>${detail}${!r.recorded?'<small>Stock not recorded — verify physical quantity.</small>':''}<div class="prep-v5-total"><b>Prepare today</b><b class="${r.prep>0?'prep-deficit':'prep-covered'}">${weight(r.prep)}</b></div>${ready?`<div class="prep-v5-ready">${ready}</div>`:''}</div></details>`;
   };
   const warnings=[...p.warnings];
   for(const r of p.rows)for(const issue of new Set(r.days.flatMap(d=>d.issues)))if(issue!=='Prepare later: shelf life'&&issue!=='Production has already started')warnings.push(r.label+': '+issue);
-  grid.innerHTML=`<div class="prep-v4"><div class="prep-v4-context"><span>Production <b>${esc(p.dates.map(date).join(' · '))}</b></span></div>${['dough','filling'].map(kind=>{const rows=p.rows.filter(r=>r.kind===kind&&r.orders>0);return `<div class="prep-v4-section">${kind==='dough'?'Dough':'Fillings'}</div>${rows.map(row).join('')||'<small style="display:block;padding:10px 4px">No demand</small>'}`;}).join('')}${warnings.length?`<details class="prep-planning-warnings" style="margin-top:12px"><summary>Needs review (${warnings.length})</summary>${warnings.map(x=>'<div>'+esc(x)+'</div>').join('')}</details>`:''}<small>Stock is optional. Recorded available quantities are deducted on dispatch.</small></div>`;
+  grid.innerHTML=`<div class="prep-v4"><div class="prep-v4-context"><span><b>${esc(p.dates.map(date).join(' · '))}</b></span><div><button class="btn btn-sm ${adminPrepHorizon()===1?'':'btn-outline'}" onclick="adminSetPrepHorizon(1)">1 day</button> <button class="btn btn-sm ${adminPrepHorizon()===2?'':'btn-outline'}" onclick="adminSetPrepHorizon(2)">2 days</button></div></div>${['dough','filling'].map(kind=>{const rows=p.rows.filter(r=>r.kind===kind&&r.orders>0);return `<div class="prep-v4-section">${kind==='dough'?'Dough':'Fillings'}</div>${rows.map(row).join('')||'<small style="display:block;padding:10px 4px">No demand</small>'}`;}).join('')}${warnings.length?`<details class="prep-planning-warnings" style="margin-top:12px"><summary>Needs review (${warnings.length})</summary>${warnings.map(x=>'<div>'+esc(x)+'</div>').join('')}</details>`:''}</div>`;
 }
 /* LOOKIN PRODUCTION UI V1 */
 
@@ -5318,6 +5486,20 @@ function renderWeeklyPlanning() {
   if (!grid) return;
 
   grid.dataset.planningMode = _planningMode;
+  const strip=document.getElementById('planning-holiday-strip');
+  if(strip){
+    const today=adminDateOnlyKey(new Date()), dates=[];
+    if(_planningMode!=='production')for(let i=0;i<7;i++){
+      const date=adminAddDateDays(today,i);
+      if(adminProductionDayConfig(date)?.mode==='off')dates.push(date);
+    }
+    strip.hidden=!dates.length;
+    strip.innerHTML=dates.map(d=>`<span>${adminPlanningShortDate(d)} · Closed</span>`).join('');
+  }
+  const warning=document.getElementById('planning-production-warning');
+  const openDates=adminOpenProductionDates();
+  if(warning){warning.hidden=!openDates.length;warning.innerHTML=openDates.length?`<div class="planning-alert">Unclosed production: ${openDates.map(d=>adminPlanningShortDate(d)+(d<adminDateOnlyKey(new Date())?' (overdue)':'')).join(', ')} <button class="btn btn-sm btn-outline" onclick="adminViewUnclosedProduction()">Production</button></div>`:'';}
+
 
   const legacyNav =
     document.getElementById('planning-mobile-nav');
@@ -5611,6 +5793,8 @@ function renderWeeklyPlanning() {
           planning-day
           ${date === today ? 'is-today' : ''}
           ${isClosed ? 'is-closed' : ''}
+          ${isClosed&&!occupiedUnits&&!alerts.length&&date!==PRODUCTION_TRACKING_START?'empty-closed-day':''}
+          ${getSettings().productionCompletions?.[date]?'production-completed':''}
           ${isOver ? 'is-over' : ''}
           ${hasWarning ? 'has-warning' : ''}
         "
@@ -5635,7 +5819,7 @@ function renderWeeklyPlanning() {
               adminPlanningModeLabel(mode)
             )}
           </div>
-
+          ${date>=today&&date>PRODUCTION_TRACKING_START&&!adminProductionCompleted(date)?`<button type="button" class="btn btn-sm btn-outline planning-holiday-button" onclick="adminToggleProductionHoliday('${date}')">${adminProductionDayConfig(date)?.mode==='off'?'Reopen day':'Day off'}</button>`:''}
         </div>
 
         <div class="planning-capacity">
@@ -5705,9 +5889,11 @@ function renderWeeklyPlanning() {
           Open day →
         </button>
 
+        ${getSettings().productionCompletions?.[date]?'<div class="planning-complete-action"><b>Completed</b></div>':(!adminProductionCompleted(date)&&date<=today&&(date===PRODUCTION_TRACKING_START||(!isClosed&&plan.occupiedUnits>0))?`<button type="button" class="btn btn-sm btn-primary planning-complete-action" onclick="adminCompleteProductionDay('${date}')">Production completed</button>`:'')}
         <div class="lookin-prod-detail">
 
           <h3>Production · ${adminEscape(adminPlanningShortDate(date))}</h3>
+
 
           <div class="lookin-prod-totals">
             <div>
@@ -5743,12 +5929,7 @@ function renderWeeklyPlanning() {
 
             return `
               <section class="lookin-prod-group">
-                <h4>${tech === 'fry' ? 'Frying · Levadura' : 'Oven · Brioche'}</h4>
-
-                <div class="lookin-prod-group-meta">
-                  ${qty} units · ${adminEscape(adminProductionWeightText(dough))} dough
-                </div>
-
+                <h4>${tech === 'fry' ? 'Frying · Levadura' : 'Oven · Brioche'} · ${qty} · ${adminEscape(adminProductionWeightText(dough))}</h4>
                 <table class="lookin-prod-table">
                   <thead>
                     <tr>
@@ -5782,9 +5963,10 @@ function renderWeeklyPlanning() {
             for (const row of plan.fixedClientRows || []) {
               if (!row.planUnits && !row.actualUnits) continue;
 
+              const previous=clients.get(row.clientName)||{planned:0,actual:0};
               clients.set(row.clientName, {
-                planned: Number(row.planUnits || 0),
-                actual: Number(row.actualUnits || 0)
+                planned:previous.planned+Number(row.planUnits || 0),
+                actual:previous.actual+Number(row.actualUnits || 0)
               });
             }
 
@@ -5965,6 +6147,7 @@ window.adminSaveDispatchDetails = async id => {
       if(!canShift||!shift) return next;
       const target=shift.dataset.manual==='1'?shift.value:'';
       if(shift.dataset.manual==='1'&&!adminValidManualDispatchDate(target)) throw new Error('Invalid dispatch date');
+      if(target&&target!==item.manualDispatchDate&&adminProductionDayConfig(target)?.mode==='off')throw new Error('Dispatch date is closed');
       if(target===(item.manualDispatchDate||'')) return next;
       changed=true; return {...next,manualDispatchDate:target||null};
     });
@@ -5977,6 +6160,7 @@ window.adminSaveDispatchDetails = async id => {
   const patch={};
   if(changed||qtyChanged)patch.items=items;
   if(feeChanged||deliveryChanged)patch.delivery={...(order.delivery||{}),...(canShift?{date,time}:{}),fee};
+  if(deliveryChanged&&date!==order.delivery?.date&&order.fixedPlanCalendarTransfer)patch.fixedPlanCalendarTransfer=null;
   if(feeChanged||qtyChanged){
     const subtotal=qtyChanged?adminConfirmedOrderTotals(order,items).subtotal:adminOrderProductsTotal(order);
     if(!Number.isFinite(subtotal)){showToast('Invalid order subtotal');return;}
@@ -6138,7 +6322,7 @@ window.cancelInvoiceByNumber = async function() {
   const ok = confirm(
     `Cancelar factura ${invoiceNumber}?\n\n` +
     `${matchingOrders.length} pedido(s)\n` +
-    `Total: ${total.toFixed(2)} €\n\n` +
+    `Total: ${formatPrice(total)}\n\n` +
     `Los pedidos volverán a estar disponibles para una nueva factura.`
   );
 
@@ -6192,6 +6376,58 @@ window.cancelInvoiceByNumber = async function() {
 
 
 let _fixedPlanAutoCreateRunning = false;
+let adminCalendarSaving=false;
+function adminHolidayMoves(orders,before,after,today,changedDate){
+  const moves=[];
+  for(const order of orders||[]){
+    const origin=adminFixedPlanOrigin(order), current=order.delivery?.date;
+    if(!origin||order.status==='cancelled'||!adminValidManualDispatchDate(current)||current<today)continue;
+    const oldTarget=adminFixedPlanTargetDate(origin,before), target=adminFixedPlanTargetDate(origin,after);
+    if(current===changedDate&&after.productionHolidays?.[changedDate]===true&&current!==origin&&!(order.fixedPlanCalendarTransfer?.origin===origin&&order.fixedPlanCalendarTransfer?.target===current))throw new Error('Manually dated fixed order: '+(order.customer?.name||order.id));
+    if(oldTarget===target)continue;
+    if(current!==origin&&!(order.fixedPlanCalendarTransfer?.origin===origin&&order.fixedPlanCalendarTransfer?.target===current)){
+      if(current===changedDate&&after.productionHolidays?.[changedDate]===true)throw new Error('Manually dated fixed order: '+(order.customer?.name||order.id));
+      continue;
+    }
+    if(!target||target<today||adminProductionCompleted(current,before)||adminProductionCompleted(target,after)||!adminCanEditDispatch(order)||order.items?.some(i=>i.manualDispatchDate))throw new Error('Review fixed order before changing calendar: '+(order.customer?.name||order.id));
+    if(current!==target)moves.push({id:order.id,expected:order,target,origin});
+  }
+  if(after.productionHolidays?.[changedDate]===true&&orders.some(o=>['new','confirmed'].includes(o.status)&&o.items?.some(i=>i.manualDispatchDate===changedDate)))throw new Error('Move manual dispatches before closing this day');
+  return moves;
+}
+window.adminToggleProductionHoliday=async date=>{
+  const today=adminDateOnlyKey(new Date());
+  if(adminCalendarSaving||_fixedPlanAutoCreateRunning||adminProductionClosing||adminStockSaving||adminPrepReadySaving||date<today||date<=PRODUCTION_TRACKING_START)return;
+  adminCalendarSaving=true;
+  try{
+    const remote=await fbGetSettings();
+    if(!remote)throw new Error('Settings unavailable');
+    const orders=await fbGetOrders();
+    if(adminProductionCompleted(date,remote))throw new Error('Day cannot be changed');
+    const holidays={...(remote.productionHolidays||{})}, closing=adminProductionDayConfig(date,remote)?.mode!=='off';
+    let mode=null;
+    if(closing)holidays[date]=true;
+    else if(adminBaseProductionDayConfig(date,remote)?.mode==='off'){
+      // Keep the existing persisted format for older clients. 'oven' is an
+      // open marker here; the weekday schedule determines the effective mode.
+      mode='oven';
+      holidays[date]=mode;
+    }else delete holidays[date];
+    const next={...remote,productionHolidays:holidays};
+    if(closing&&Object.keys(holidays).some(day=>day>=today&&holidays[day]===true&&!adminFixedPlanTargetDate(day,next)))throw new Error('No working day within 35 days after a holiday');
+    const moves=adminHolidayMoves(orders,remote,next,today,date);
+    const regular=closing?orders.filter(o=>!adminFixedPlanOrigin(o)&&['new','confirmed'].includes(o.status)&&o.delivery?.date===date).length:0;
+    const question=(closing?'Mark '+date+' as a day off?':'Reopen '+date+'?')+(moves.length?' Fixed orders to move: '+moves.length+'.':'')+(regular?' Other orders: '+regular+'. Agreed delivery dates stay unchanged; review dispatch.':'');
+    if(!confirm(question))return;
+    const settings=await fbSetProductionHoliday(date,closing,remote,moves,mode);
+    saveSettingsCache({...getSettings(),...settings});
+    // Reflect the atomic writes immediately, then reload server state on next tab switch.
+    const byId=new Map(moves.map(m=>[m.id,m]));
+    _orders=orders.map(o=>{const m=byId.get(o.id);return m?{...o,delivery:{...o.delivery,date:m.target},fixedPlanCalendarTransfer:m.target===m.origin?null:{origin:m.origin,target:m.target},...(o.status==='confirmed'?{confirmationStatus:'pending',confirmationSentAt:''}:{})}:o;});
+    renderWeeklyPlanning();showToast(closing?'Day off saved':'Day reopened');
+  }catch(e){console.error(e);showToast(e.message||'Calendar update failed');}
+  finally{adminCalendarSaving=false;}
+};
 
 
 function adminFixedOrderWeekdayKey(date) {
@@ -6241,7 +6477,7 @@ function adminFixedOrderGenerationDate(
 
   if (!delivery) return '';
 
-  for (let offset = 1; offset <= 14; offset += 1) {
+  for (let offset = 1; offset <= 35; offset += 1) {
     const candidate =
       new Date(
         delivery.getFullYear(),
@@ -6443,7 +6679,7 @@ function adminFixedOrderUnitPrice(
 function adminFixedOrderItems(
   client,
   rule,
-  deliveryDate
+  deliveryDate, originDate=deliveryDate
 ) {
   const stable =
     client?.stableAssortment || {};
@@ -6456,7 +6692,7 @@ function adminFixedOrderItems(
   if (!delivery) return [];
 
   const dayMode =
-    adminFixedOrderDayMode(delivery);
+    adminFixedOccurrenceDayConfig(originDate)?.mode || 'off';
 
   if (dayMode === 'off') {
     return [];
@@ -6668,13 +6904,13 @@ function adminFixedOrderDocumentId(
 function adminBuildFixedOrder(
   client,
   deliveryDate,
-  rule
+  rule, originDate=deliveryDate
 ) {
   const items =
     adminFixedOrderItems(
       client,
       rule,
-      deliveryDate
+      deliveryDate, originDate
     );
 
   if (!items.length) {
@@ -6706,11 +6942,11 @@ function adminBuildFixedOrder(
   const orderId =
     adminFixedOrderDocumentId(
       clientId,
-      deliveryDate
+      originDate
     );
 
   const fixedPlanKey =
-    `${clientId}::${deliveryDate}`;
+    `${clientId}::${originDate}`;
 
   return {
     id: orderId,
@@ -6817,6 +7053,7 @@ function adminBuildFixedOrder(
     source: 'fixed_plan',
     autoGenerated: true,
     fixedPlanKey,
+    ...(originDate!==deliveryDate?{fixedPlanCalendarTransfer:{origin:originDate,target:deliveryDate}}:{}),
     fixedPlanGeneratedAt:
       new Date().toISOString(),
 
@@ -6831,7 +7068,7 @@ function adminBuildFixedOrder(
 
 
 async function adminEnsureFixedPlanOrders() {
-  if (_fixedPlanAutoCreateRunning) {
+  if (_fixedPlanAutoCreateRunning || adminCalendarSaving) {
     return 0;
   }
 
@@ -6850,17 +7087,18 @@ async function adminEnsureFixedPlanOrders() {
   let attemptedCreate = false;
 
   try {
-    const now =
-      new Date();
+    const remote=await fbGetSettings();
+    if(!remote)throw new Error('Settings unavailable');
+    _orders=await fbGetOrders();
+    saveSettingsCache({...getSettings(),...remote});
+    const now = new Date();
+    const today = adminLocalDateISO(now);
 
-    const today =
-      adminLocalDateISO(now);
-
-    // Enough to cover the next weekly fixed delivery,
-    // including weekends and closed days.
+    // Include holiday occurrences before today that still have a future target.
+    // Generation remains limited by the previous working day of the delivery.
     for (
-      let offset = 0;
-      offset <= 8;
+      let offset = -35;
+      offset <= 35;
       offset += 1
     ) {
       const target =
@@ -6870,8 +7108,11 @@ async function adminEnsureFixedPlanOrders() {
           now.getDate() + offset
         );
 
-      const deliveryDate =
-        adminLocalDateISO(target);
+      const originDate=adminLocalDateISO(target);
+      if(originDate<today&&remote.productionHolidays?.[originDate]!==true)continue;
+      if(originDate<PRODUCTION_TRACKING_START)continue;
+      const deliveryDate=adminFixedPlanTargetDate(originDate,remote);
+      if(!deliveryDate||deliveryDate<today||adminProductionCompleted(deliveryDate,remote))continue;
 
       for (
         const client of _clients
@@ -6883,7 +7124,7 @@ async function adminEnsureFixedPlanOrders() {
         const rule =
           adminFixedOrderRule(
             client,
-            deliveryDate
+            originDate
           );
 
         if (!rule) {
@@ -6908,7 +7149,7 @@ async function adminEnsureFixedPlanOrders() {
         if (
           adminFixedOrderExisting(
             client.id,
-            deliveryDate
+            originDate
           )
         ) {
           continue;
@@ -6918,7 +7159,7 @@ async function adminEnsureFixedPlanOrders() {
           adminBuildFixedOrder(
             client,
             deliveryDate,
-            rule
+            rule, originDate
           );
 
         if (!order) {
@@ -6938,7 +7179,7 @@ async function adminEnsureFixedPlanOrders() {
         const result =
           await fbCreateOrderIfAbsent(
             order.id,
-            order
+            order, remote
           );
 
         if (result?.created) {
@@ -6948,8 +7189,9 @@ async function adminEnsureFixedPlanOrders() {
     }
 
     if (attemptedCreate) {
-      _orders =
-        await fbGetOrders();
+      const [orders,settings]=await Promise.all([fbGetOrders(),fbGetSettings()]);
+      _orders=orders;
+      if(settings)saveSettingsCache({...getSettings(),...settings});
     }
 
     if (createdCount > 0) {
@@ -6967,7 +7209,7 @@ async function adminEnsureFixedPlanOrders() {
       'Fixed-plan order generation error:',
       error
     );
-
+    showToast('Fixed plan not refreshed. Reload orders.');
     return 0;
 
   } finally {
@@ -7062,7 +7304,7 @@ async function renderOrders(refresh = true) {
     return`<div class="order-card">
       <div class="order-header" data-locked="${waPending?'1':'0'}" onclick="if(this.dataset.locked!=='1')this.nextElementSibling.classList.toggle('open')">
         <div>
-          <div style="font-size:11px;color:var(--text3);font-weight:700">#${String(o.id).slice(-6)} · ${d}${o.source === 'fixed_plan' ? ' · 🔁 Fixed plan' : ''}</div>
+          <div style="font-size:11px;color:var(--text3);font-weight:700">#${String(o.id).slice(-6)} · ${d}${o.source === 'fixed_plan' ? ' · 🔁 Fixed plan' : ''}${adminIsTransferredFixedOrder(o)?' · '+adminEscape(adminPlanningShortDate(adminFixedPlanOrigin(o)))+' → '+adminEscape(adminPlanningShortDate(o.delivery.date)):''}</div>
           <div style="font-size:15px;font-weight:700;margin-top:2px">${adminEscape(adminOrderClientName(o))}</div>
           <div style="font-size:12px;color:var(--text2);margin-top:2px">${customer.phone?adminEscape(customer.phone):''}${delD?' · 📅 '+adminEscape(delD):''}</div>
         </div>
@@ -7727,7 +7969,7 @@ function adminOrderTotal(o) {
   try {
     if (typeof formatPrice === 'function') return formatPrice(n);
   } catch(e) {}
-  return n.toFixed(2) + ' €';
+  return new Intl.NumberFormat('es-ES',{useGrouping:'always',minimumFractionDigits:2,maximumFractionDigits:2}).format(n)+' €';
 }
 
 function adminOpenConfirmationWhatsApp(o, popupWin=null) {
@@ -8015,30 +8257,33 @@ function adminConfirmedOrderTotals(order, items) {
 /* Delivery fee is edited independently in the order card. */
 
 
-// Optional inventory: use the same recipe norms as Prep, without spare units.
-function adminConsumeDispatchStock(order,settings,at) {
+// Daily production consumption uses the same recipe norms and spare as Prep.
+function adminConsumeProductionStock(items,settings,at) {
   const stock=adminStockSnapshot(settings);
   const catalog=new Map((_catalog||[]).map(p=>[String(p.id),p]));
-  const demand=new Map(), consumed=[];
+  const demand=new Map(), consumed=[], shortfalls=[];
   const add=(group,key,grams)=>{
     if(!key||!Number.isFinite(grams)||grams<=0)return;
     const id=JSON.stringify([group,key]);
     demand.set(id,(demand.get(id)||0)+grams);
   };
-  for(const item of adminProductionItemsFromOrders([order])){
+  for(const item of adminAggregateProductionItems(items)){
     const product=catalog.get(String(item.id||item.productId||''));
-    if(!product)continue;
+    if(!product)throw new Error('Missing product: '+(item.id||item.productId));
     const variant=getProductVariants(product).find(v=>String(v.key||'standard')===String(item.variantKey||'standard'));
-    if(!variant)continue;
-    const qty=Number(item.qty);
+    if(!variant)throw new Error('Missing variant: '+(item.id||item.productId));
+    const qty=adminProductionQtyWithSpare(product,item,Number(item.qty));
     if(!Number.isFinite(qty)||qty<=0)continue;
-    add('dough',adminProductProductionMode(product)==='fry'?'levadura':'brioche',Number(adminProductionDoughPerPiece(item,catalog))*qty);
-    add('fillings',product.fillingKey,Number(adminProductionFillingPerPiece(item,catalog))*qty);
+    const dg=Number(adminProductionDoughPerPiece(item,catalog)),fg=Number(adminProductionFillingPerPiece(item,catalog));
+    if(!(dg>0))throw new Error('Missing dough norm: '+product.id);
+    if(fg>0&&!product.fillingKey)throw new Error('Missing filling assignment: '+product.id);
+    add('dough',adminProductProductionMode(product)==='fry'?'levadura':'brioche',dg*qty);
+    add('fillings',product.fillingKey,fg*qty);
   }
   let briocheChanged=false;
   for(const [id,needed] of demand){
     const [group,key]=JSON.parse(id), item=stock[group]?.[key];
-    if(!item)continue;
+    if(!item){shortfalls.push({group,key,grams:needed,unknown:true});continue;}
     const lots=adminStockLots(item);
     const candidates=lots.map((lot,index)=>({lot,index,end:Date.parse(lot.expiresAt),start:Date.parse(lot.preparedAt)}))
       .filter(x=>Number.isFinite(x.end)&&x.end>at&&Number.isFinite(x.start)&&x.start<=at&&Number.isFinite(Number(x.lot.grams))&&Number(x.lot.grams)>0)
@@ -8050,15 +8295,16 @@ function adminConsumeDispatchStock(order,settings,at) {
       lot.grams=Number(lot.grams)-take;left-=take;
       consumed.push({group,key,grams:take,preparedAt:lot.preparedAt,expiresAt:lot.expiresAt});
     }
+    if(left>0)shortfalls.push({group,key,grams:left,unknown:item.grams==null&&!Array.isArray(item.lots)});
     if(left===needed)continue;
     const remaining=lots.filter(l=>Number(l.grams)>0);
     stock[group][key]={...item,lots:remaining,grams:remaining.reduce((n,l)=>n+Number(l.grams),0),updatedAt:new Date(at).toISOString()};
     if(group==='dough'&&key==='brioche')briocheChanged=true;
   }
-  if(!consumed.length)return {changes:null,consumed};
+  if(!consumed.length)return {changes:{},consumed,shortfalls};
   const changes={productionStock:stock};
   if(briocheChanged){changes.doughStockG=adminStockTotals(stock.dough.brioche,at).available;changes.doughStockDate=adminDateOnlyKey(new Date(at));}
-  return {changes,consumed};
+  return {changes,consumed,shortfalls};
 }
 
 window.changeOrderStatus = async (id,status,select) => {
@@ -8102,7 +8348,7 @@ window.changeOrderStatus = async (id,status,select) => {
 
   try {
     if(status==='done'){
-      const result=await fbCompleteDispatch(id,patch,adminConsumeDispatchStock);
+      const result=await fbCompleteDispatch(id,patch);
       Object.assign(order,result.order);
       if(result.settings)saveSettingsCache(result.settings);
     }else{
@@ -10721,8 +10967,8 @@ function adminRenderDoughShelfLifeSettings(settings) {
   }
   for(const key of ['brioche','levadura']) document.getElementById('s-dough-life-'+key).value=adminDoughShelfLifeHours(key,settings);
 }
-function adminProductionWeekSettings() {
-  const saved = getSettings()?.productionWeek || {};
+function adminProductionWeekSettings(settings=getSettings()) {
+  const saved = settings?.productionWeek || {};
   const result = {};
 
   ADMIN_PRODUCTION_WEEKDAYS.forEach(day => {
@@ -11766,7 +12012,7 @@ function adminBuildStatsChartRows(orders, kind) {
 }
 
 function adminStatsChartValueText(value, money) {
-  return money ? formatPrice(value) : String(Math.round(value));
+  return money ? formatPrice(value) : new Intl.NumberFormat('es-ES',{useGrouping:'always',maximumFractionDigits:0}).format(value);
 }
 
 function renderStatsChart(orders) {
@@ -11859,7 +12105,7 @@ function renderStatsChart(orders) {
             stroke-dashoffset="${dashOffset}"
             transform="rotate(-90 60 60)"
           >
-            <title>${adminEscape(row.label)} · ${(share * 100).toFixed(1)}%</title>
+            <title>${adminEscape(row.label)} · ${new Intl.NumberFormat('es-ES',{maximumFractionDigits:1}).format(share*100)}%</title>
           </circle>
         `;
       }).join('');
@@ -11892,7 +12138,7 @@ function renderStatsChart(orders) {
               white-space:nowrap;
             ">${adminEscape(row.label)}</span>
 
-            <strong>${share.toFixed(1)}%</strong>
+            <strong>${new Intl.NumberFormat('es-ES',{maximumFractionDigits:1}).format(share)}%</strong>
           </div>
         `;
       }).join('');

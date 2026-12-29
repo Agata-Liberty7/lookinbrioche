@@ -1,4 +1,4 @@
-const CACHE = 'lookin-v18';
+const CACHE = 'lookin-v23';
 
 self.addEventListener('install', event => {
   event.waitUntil(self.skipWaiting());

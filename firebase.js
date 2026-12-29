@@ -35,7 +35,7 @@ export async function fbGetSettings() {
 }
 export async function fbSaveSettings(data) {
   // Inventory is written only through the transaction below.
-  const {productionStock,prepCompletions,doughStockG,doughStockDate,...other}=data;
+  const {productionStock,prepCompletions,doughStockG,doughStockDate,productionCompletions,productionHolidays,productionCalendarRevision,fixedPlanGenerationRevision,...other}=data;
   await setDocData('config/settings', other);
 }
 export async function fbMutateProductionStock(mutate) {
@@ -102,7 +102,48 @@ export async function fbAddOrder(order) {
   return ref.id;
 }
 
-export async function fbCreateOrderIfAbsent(id, order) {
+// Compare calendar settings independent of Firestore map field order.
+function fbCanonical(value) {
+  if(Array.isArray(value))return value.map(fbCanonical);
+  if(value&&typeof value==='object')return Object.fromEntries(Object.keys(value).sort().map(k=>[k,fbCanonical(value[k])]));
+  return value;
+}
+function fbSame(a,b){return JSON.stringify(fbCanonical(a))===JSON.stringify(fbCanonical(b));}
+function fbSameCalendar(a,b) {
+  return Number(a.productionCalendarRevision||0)===Number(b.productionCalendarRevision||0)&&fbSame(a.productionHolidays||{},b.productionHolidays||{})&&fbSame(a.productionWeek||{},b.productionWeek||{});
+}
+export async function fbSetProductionHoliday(date,closing,expected,moves,mode=null) {
+  const ref=doc(db,'config/settings');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<='2026-12-29'||!Array.isArray(moves)||moves.length>450)throw new Error('Invalid calendar change');
+  return runTransaction(db,async tx=>{
+    const snap=await tx.get(ref);
+    if(!snap.exists())throw new Error('Settings unavailable');
+    const remote=snap.data();
+    if(!fbSameCalendar(remote,expected)||Number(remote.fixedPlanGenerationRevision||0)!==Number(expected.fixedPlanGenerationRevision||0))throw new Error('Calendar or fixed orders changed. Reload and retry.');
+    if(remote.productionCompletions?.[date])throw new Error('Production already completed');
+    const holidays={...(remote.productionHolidays||{})};
+    if(mode!==null&&(closing||mode!=='oven'))throw new Error('Invalid open-day override');
+    if((closing&&holidays[date]===true)||(!closing&&mode===null&&holidays[date]!==true))throw new Error('Calendar already changed');
+    if(closing)holidays[date]=true;else if(mode!==null)holidays[date]=mode;else delete holidays[date];
+    const updates=[];
+    for(const move of moves){
+      const orderRef=doc(db,'orders',String(move.id));
+      const os=await tx.get(orderRef);
+      if(!os.exists())throw new Error('Fixed order no longer exists');
+      const order=os.data(), before=move.expected;
+      if(order.fixedPlanKey!==before.fixedPlanKey||order.status!==before.status||!['new','confirmed'].includes(order.status)||order.invoiceNumber||order.invoiceId||order.invoicedAt||order.invoiceCreatedAt||!fbSame(order.delivery,before.delivery)||!fbSame(order.items,before.items)||!fbSame(order.fixedPlanCalendarTransfer??null,before.fixedPlanCalendarTransfer??null)||order.items?.some(i=>i.manualDispatchDate)||remote.productionCompletions?.[order.delivery?.date]||remote.productionCompletions?.[move.target]||holidays[move.target]===true)throw new Error('Fixed order changed. Review before retrying.');
+      const patch={delivery:{...order.delivery,date:move.target},fixedPlanCalendarTransfer:move.target===move.origin?null:{origin:move.origin,target:move.target}};
+      if(order.status==='confirmed'){patch.confirmationStatus='pending';patch.confirmationSentAt='';}
+      updates.push([orderRef,patch]);
+    }
+    const changes={productionHolidays:holidays,productionCalendarRevision:Number(remote.productionCalendarRevision||0)+1};
+    // All reads above; Firestore commits every move and the calendar together.
+    for(const [orderRef,patch] of updates)tx.update(orderRef,patch);
+    tx.update(ref,changes);
+    return {...remote,...changes};
+  });
+}
+export async function fbCreateOrderIfAbsent(id, order, expectedCalendar=null) {
   const orderId = String(id || '').trim();
 
   if (!orderId) {
@@ -122,7 +163,14 @@ export async function fbCreateOrderIfAbsent(id, order) {
     }
 
     const { id: ignoredId, ...data } = order || {};
-
+    if(data.source==='fixed_plan'){
+      const settingsRef=doc(db,'config/settings');
+      const settingsSnap=await transaction.get(settingsRef);
+      if(!settingsSnap.exists())throw new Error('Settings unavailable');
+      const remote=settingsSnap.data();
+      if(!expectedCalendar||!fbSameCalendar(remote,expectedCalendar)||remote.productionHolidays?.[data.delivery?.date]===true||remote.productionCompletions?.[data.delivery?.date])throw new Error('Calendar changed. Refresh fixed orders.');
+      transaction.update(settingsRef,{fixedPlanGenerationRevision:Number(remote.fixedPlanGenerationRevision||0)+1});
+    }
     transaction.set(ref, data);
 
     return {
@@ -135,28 +183,36 @@ export async function fbCreateOrderIfAbsent(id, order) {
 export async function fbUpdateOrder(id, data) {
   await updateDoc(doc(db, 'orders', String(id)), data);
 }
-// Complete dispatch and deduct optional inventory atomically, once per order.
-export async function fbCompleteDispatch(id, patch, consume) {
-  const orderRef=doc(db,'orders',String(id));
-  const settingsRef=doc(db,'config/settings');
-  const stamp=new Date().toISOString();
+// Dispatch changes order status only. Inventory belongs to production.
+export async function fbCompleteDispatch(id, patch) {
+  const ref=doc(db,'orders',String(id));
   return runTransaction(db,async tx=>{
-    const orderSnap=await tx.get(orderRef);
-    if(!orderSnap.exists())throw new Error('Order not found');
-    const order=orderSnap.data();
+    const snap=await tx.get(ref);
+    if(!snap.exists())throw new Error('Order not found');
+    const order=snap.data();
     if(order.status==='done')return {order,settings:null};
-    if(order.stockDispatchAt){
-      tx.update(orderRef,patch);
-      return {order:{...order,...patch},settings:null};
-    }
-    const settingsSnap=await tx.get(settingsRef);
-    const remote=settingsSnap.exists()?settingsSnap.data():null;
-    const result=remote?consume(order,remote,Date.parse(stamp)):null;
-    const changes=result?.changes;
-    if(changes)tx.update(settingsRef,changes);
-    const update={...patch,stockDispatchAt:stamp,stockDispatchConsumed:result?.consumed||[]};
-    tx.update(orderRef,update);
-    return {order:{...order,...update},settings:changes?{...remote,...changes}:remote};
+    tx.update(ref,patch);
+    return {order:{...order,...patch},settings:null};
+  });
+}
+
+export async function fbCompleteProduction(date, plan, consume, baseline=false, expectedCalendar=null) {
+  const ref=doc(db,'config/settings');
+  return runTransaction(db,async tx=>{
+    const snap=await tx.get(ref);
+    if(!snap.exists())throw new Error('Settings unavailable');
+    const remote=snap.data(), completions=remote.productionCompletions||{};
+    if(completions[date])return remote;
+    if((expectedCalendar&&!fbSameCalendar(remote,expectedCalendar))||remote.productionHolidays?.[date]===true)throw new Error('Calendar changed. Reload before completion.');
+    if(date<'2026-12-29'||baseline!==(date==='2026-12-29'))throw new Error('Invalid production accounting date');
+    if(!baseline&&!completions['2026-12-29'])throw new Error('Close 29 December baseline first');
+    const stamp=new Date().toISOString();
+    const result=consume(remote,Date.parse(stamp));
+    const changes={...result.changes,productionCompletions:{...completions,[date]:{
+      completedAt:stamp,baseline,plan,consumed:result.consumed,shortfalls:result.shortfalls
+    }}};
+    tx.update(ref,changes);
+    return {...remote,...changes};
   });
 }
 export async function fbDeleteOrder(id) {

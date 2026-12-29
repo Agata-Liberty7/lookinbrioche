@@ -114,31 +114,20 @@
 
   /* Prep V3: dynamic production horizon. */
   function buildProductionHorizon({
-    today, minutes, dayConfig
+    today, minutes, dayConfig, days
   }) {
     function addDays(day, offset) {
       const d = new Date(day + 'T12:00:00Z');
       d.setUTCDate(d.getUTCDate() + offset);
       return d.toISOString().slice(0, 10);
     }
-
-    const dates = [];
-
-    for (let i = minutes < 600 ? 0 : 1;
-         i < 35 && dates.length < 3; i++) {
-      const day = addDays(today, i);
-      const config = dayConfig(day);
-
-      if (config && ['oven','fry','frying','mixed'].includes(config.mode)) {
-        dates.push(day);
-      }
+    const dates=[];
+    const explicit=days===1||days===2;
+    for(let i=explicit?0:minutes<600?0:1;i<35&&dates.length<(explicit?days:3);i++){
+      const day=addDays(today,i), config=dayConfig(day);
+      if(config&&['oven','fry','frying','mixed'].includes(config.mode))dates.push(day);
     }
-
-    const crossesClosedDay =
-      dates.length >= 2 &&
-      addDays(dates[0], 1) !== dates[1];
-
-    return dates.slice(0, crossesClosedDay ? 3 : 2);
+    return explicit?dates:dates.slice(0,dates.length>=2&&addDays(dates[0],1)!==dates[1]?3:2);
   }
 
   /* Additional demand, never a production order. */
@@ -294,7 +283,7 @@
   }
 
   /* Prep V4: actual FEFO allocation, no virtual stock or fixed reserve. */
-  function buildTodayPrep({now,today,ingredients,demands,lots}) {
+  function buildTodayPrep({now,today,workingToday=true,ingredients,demands,lots}) {
     const hour=3600000, keyOf=x=>JSON.stringify([x.kind,x.key]);
     return ingredients.map(ingredient=>{
       const key=keyOf(ingredient);
@@ -302,7 +291,7 @@
       const days=new Map();
       const ordered=demands.filter(x=>keyOf(x)===key).sort((a,b)=>a.useAt-b.useAt||Number(a.source==='forecast')-Number(b.source==='forecast'));
       for(const d of ordered){
-        if(!days.has(d.date))days.set(d.date,{date:d.date,useAt:d.useAt,orders:0,forecast:0,stock:0,prep:0,later:0,add:0,minimum:0,issues:[],allocations:[]});
+        if(!days.has(d.date))days.set(d.date,{date:d.date,useAt:d.useAt,orders:0,forecast:0,stock:0,availableStock:pool.filter(l=>l.preparedAt<=d.useAt&&l.expiresAt>d.useAt).reduce((n,l)=>n+l.grams,0),prep:0,later:0,add:0,minimum:0,issues:[],allocations:[]});
         const row=days.get(d.date);row[d.source]+=d.grams;
         let need=d.grams;
         for(const lot of pool){
@@ -317,14 +306,17 @@
         if(!['previous_workday','same_day_morning'].includes(d.mode)){row.issues.push('Prep mode not configured');row.later+=need;continue;}
         if(!(d.lifeHours>0)){row.issues.push('Shelf life not configured or conflicting');row.later+=need;continue;}
         const morning=Date.parse(d.date+'T06:00:00');
-        if(d.mode==='same_day_morning'&&d.date!==today){row.later+=need;continue;}
+        if(!workingToday||(d.mode==='same_day_morning'&&d.date!==today)){row.later+=need;continue;}
         if(d.date===today&&now>=morning)row.issues.push('Production has already started');
         if(now+d.lifeHours*hour<=d.useAt){row.later+=need;row.issues.push('Prepare later: shelf life');continue;}
         row.prep+=need;
       }
       const detail=[...days.values()];
       const sum=k=>detail.reduce((n,r)=>n+r[k],0);
-      return {...ingredient,days:detail,orders:sum('orders'),forecast:sum('forecast'),stock:sum('stock'),prep:sum('prep'),later:sum('later'),add:sum('add'),minimum:detail[0]?.minimum||0};
+      const last=detail[detail.length-1];
+      const deficit=sum('orders')+sum('forecast')-sum('stock');
+      const surplus=last?pool.filter(l=>l.preparedAt<=last.useAt&&l.expiresAt>last.useAt).reduce((n,l)=>n+l.grams,0):0;
+      return {...ingredient,days:detail,orders:sum('orders'),forecast:sum('forecast'),stock:sum('stock'),balance:deficit>0?-deficit:surplus,prep:sum('prep'),later:sum('later'),add:sum('add'),minimum:detail[0]?.minimum||0};
     });
   }
 
