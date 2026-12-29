@@ -2371,13 +2371,14 @@ html.dark #planning-stock-content .stock-expired>summary{color:#e2a38e}
     <div class="courier-toolbar">
       <button type="button" class="btn btn-outline btn-sm" onclick="adminCourierSelect(true)">Select all</button>
       <button type="button" class="btn btn-outline btn-sm" onclick="adminCourierSelect(false)">Clear selection</button>
+      <button type="button" class="btn btn-outline btn-sm" onclick="adminCourierAddRow()">+ Destination</button>
     </div>
     <div id="courier-rows"></div>
     <div class="courier-toolbar">
       <button type="button" id="courier-prepare" class="btn btn-primary" onclick="adminCourierPreview()">Preview</button>
       <button type="button" class="btn btn-outline" onclick="closeModal('courier-modal')">Close</button>
     </div>
-    <pre id="courier-preview" hidden></pre>
+    <textarea id="courier-preview" rows="16" aria-label="Editable delivery message" hidden></textarea>
     <div id="courier-export" hidden>
       <div class="courier-toolbar">
         <button type="button" class="btn btn-outline btn-sm" onclick="adminCourierCopy()">Copy</button>
@@ -2385,6 +2386,7 @@ html.dark #planning-stock-content .stock-expired>summary{color:#e2a38e}
         <button type="button" class="btn btn-outline btn-sm" onclick="adminCourierPDF()">PDF / Print</button>
       </div>
       <div class="courier-toolbar">
+        <button type="button" class="btn btn-primary btn-sm" onclick="adminCourierSaveDraft()">Save draft</button>
         <button type="button" class="btn btn-outline btn-sm" onclick="adminCourierMarkSent()">Mark sent</button>
         <button type="button" class="btn btn-outline btn-sm" onclick="adminCourierClearSent()">Clear saved copy</button>
       </div>
@@ -10238,13 +10240,8 @@ function courierPickupConflict(pickup,time){
 function courierDocument(date,pickup,rows){
   if(!courierDateValid(date))throw new Error('Choose a valid dispatch date');
   const selected=rows.filter(r=>r.selected);
-  if(!selected.length)throw new Error('Select at least one delivery');
-  const conflict=selected.find(r=>courierPickupConflict(pickup,r.time));
-  if(conflict)throw new Error('Pickup must be before delivery deadline: '+conflict.name);
-  if(selected.some(r=>!courierOneLine(r.name)||courierOneLine(r.address).length<5))throw new Error('A selected delivery is missing a name or address');
-  if(selected.some(r=>courierText(r.boxes)&&(!/^\d+$/.test(courierText(r.boxes))||!Number.isSafeInteger(Number(r.boxes))||Number(r.boxes)<1)))throw new Error('Boxes must be positive whole numbers, or blank');
   // Export only explicit logistics fields; no raw client/order objects.
-  const entries=selected.map(r=>({name:courierOneLine(r.name),address:courierOneLine(r.address),contact:courierOneLine(r.contact),phone:courierOneLine(r.phone),hours:courierOneLine(r.hours),time:courierOneLine(r.time),priority:!!r.priority,boxes:courierText(r.boxes)?Number(r.boxes):null,note:courierText(r.note)})).sort((a,b)=>Number(b.priority)-Number(a.priority)||a.name.localeCompare(b.name,'es')||a.address.localeCompare(b.address,'es'));
+  const entries=selected.map(r=>({name:courierOneLine(r.name),address:courierOneLine(r.address),contact:courierOneLine(r.contact),phone:courierOneLine(r.phone),hours:courierOneLine(r.hours),time:courierOneLine(r.time),priority:!!r.priority,boxes:/^\d+$/.test(courierText(r.boxes))&&Number.isSafeInteger(Number(r.boxes))&&Number(r.boxes)>0?Number(r.boxes):null,note:courierText(r.note)})).sort((a,b)=>Number(b.priority)-Number(a.priority)||a.name.localeCompare(b.name,'es')||a.address.localeCompare(b.address,'es'));
   return {date,pickup:courierOneLine(pickup),entries};
 }
 function courierTotals(doc){
@@ -10278,34 +10275,38 @@ function courierLastSent(date){try{return JSON.parse(localStorage.getItem('looki
 function courierInvalidate(){
   courierState.snapshot=null;
   courierEl('courier-preview').hidden=true;
-  courierEl('courier-preview').textContent='';
+  courierEl('courier-preview').value='';
   courierEl('courier-export').hidden=true;
 }
 function courierShowSent(){
   const target=courierEl('courier-sent'),last=courierLastSent(courierState.date);
   if(!last||!last.doc||!Array.isArray(last.doc.entries)||!courierDateValid(last.doc.date)){target.innerHTML='';return;}
   const changed=last.signature!==courierState.signature;
-  target.innerHTML=`<details><summary>${changed?'Dispatch changed since last sent - review required':'Last marked sent'} ${adminEscape(new Date(last.sentAt).toLocaleString('en-GB'))}</summary><pre>${adminEscape(courierWhatsAppText(last.doc))}</pre></details>`;
+  target.innerHTML=`<details><summary>${changed?'Dispatch changed since last sent - review required':'Last marked sent'} ${adminEscape(new Date(last.sentAt).toLocaleString('en-GB'))}</summary><pre>${adminEscape(last.text??courierWhatsAppText(last.doc))}</pre></details>`;
 }
 function courierRenderRows(){
   const esc=adminEscape;
   const target=courierEl('courier-rows');
   if(!courierState.rows.length){target.innerHTML='<div class="info-box">No confirmed deliveries for this date.</div>';return;}
-  target.innerHTML=courierState.rows.map((r,i)=>`<div class="courier-entry" data-courier-index="${i}"><div class="courier-identity"><label class="courier-check"><input type="checkbox" data-courier-field="selected" ${r.selected?'checked':''}><b>${esc(r.name||'Name missing')}</b></label><div>${esc(r.address||'Address missing')}</div><small>${esc([r.contact,r.phone].filter(Boolean).join(' / '))}</small>${r.shifted||r.pending||r.conflictingTimes||r.addressChanged||r.hours===COURIER_CLOSED?`<small class="courier-caution">${esc([r.shifted?'Shifted - confirm delivery time':'',r.pending?'WA confirmation pending':'',r.conflictingTimes?'Several delivery times - review':'',r.addressChanged?'Different address - confirm hours':'',r.hours===COURIER_CLOSED?'Listed as closed - confirm delivery':''].filter(Boolean).join(' | '))}</small>`:''}</div><div class="courier-hours"><span>Working hours</span><b>${esc(r.hours||'Not recorded')}</b></div><label class="courier-time"><span>Delivery time</span><input data-courier-field="time" type="text" value="${esc(r.time)}" placeholder="09:00-10:00"></label><div class="courier-flags"><label class="courier-check"><input type="checkbox" data-courier-field="priority" ${r.priority?'checked':''}>Priority</label><label><span>Boxes</span><input type="number" min="1" step="1" inputmode="numeric" data-courier-field="boxes" value="${esc(r.boxes||'')}" placeholder="Optional"></label></div><label class="courier-note"><span>Courier notes</span><textarea rows="2" data-courier-field="note" placeholder="Optional">${esc(r.note)}</textarea></label></div>`).join('');
+  target.innerHTML=courierState.rows.map((r,i)=>`<div class="courier-entry" data-courier-index="${i}"><div class="courier-identity"><label class="courier-check"><input type="checkbox" data-courier-field="selected" ${r.selected?'checked':''}><b>Destination</b></label>${['name','address','contact','phone'].map(field=>`<input autocomplete="off" type="text" data-courier-field="${field}" aria-label="${field}" placeholder="${field}" value="${esc(r[field]||'')}">`).join('')}${r.shifted||r.pending||r.conflictingTimes||r.addressChanged||r.hours===COURIER_CLOSED?`<small class="courier-caution">${esc([r.shifted?'Shifted - confirm delivery time':'',r.pending?'WA confirmation pending':'',r.conflictingTimes?'Several delivery times - review':'',r.addressChanged?'Different address - confirm hours':'',r.hours===COURIER_CLOSED?'Listed as closed - confirm delivery':''].filter(Boolean).join(' | '))}</small>`:''}</div><div class="courier-hours"><span>Working hours</span><b>${esc(r.hours||'Not recorded')}</b></div><label class="courier-time"><span>Delivery time</span><input data-courier-field="time" type="text" value="${esc(r.time)}" placeholder="09:00-10:00"></label><div class="courier-flags"><label class="courier-check"><input type="checkbox" data-courier-field="priority" ${r.priority?'checked':''}>Priority</label><label><span>Boxes</span><input type="number" min="1" step="1" inputmode="numeric" data-courier-field="boxes" value="${esc(r.boxes||'')}" placeholder="Optional"></label></div><label class="courier-note"><span>Courier notes</span><textarea rows="2" data-courier-field="note" placeholder="Optional">${esc(r.note)}</textarea></label></div>`).join('');
 }
 function courierMergeRows(fresh,old){
   const previous=new Map(old.map(r=>[r.key,r]));
   return fresh.map(r=>{
     const p=previous.get(r.key);
-    if(!p)return {...r,selected:false,priority:false,boxes:'',originalTime:r.time,originalNote:r.note};
-    return {...r,selected:p.selected,priority:p.priority,boxes:p.boxes,time:p.time!==p.originalTime?p.time:r.time,note:p.note!==p.originalNote?p.note:r.note,originalTime:r.time,originalNote:r.note};
-  });
+    const fields=['name','address','contact','phone','time','note'];
+    const original=Object.fromEntries(fields.map(f=>[f,r[f]]));
+    if(!p)return {...r,selected:false,priority:false,boxes:'',original};
+    const edits=Object.fromEntries(fields.filter(f=>p.original&&p[f]!==p.original[f]).map(f=>[f,p[f]]));
+    return {...r,...edits,selected:p.selected,priority:p.priority,boxes:p.boxes,original};
+  }).concat(old.filter(r=>r.manual));
 }
 async function courierRefresh({keep=true,preview=false}={}){
   const date=courierEl('courier-date').value;
   if(!courierDateValid(date)){courierState.request++;courierState.busy=false;courierInvalidate();courierEl('courier-rows').innerHTML='';courierEl('courier-status').textContent='Choose a valid dispatch date';courierEl('courier-prepare').disabled=true;return false;}
   const sameDate=date===courierState.date,request=++courierState.request;
   const priorSignature=sameDate?courierState.signature:'';
+  const priorSnapshot=sameDate&&courierState.snapshot?{...courierState.snapshot,text:courierCurrentText()}:null;
   courierInvalidate();
   courierState.busy=true;
   courierEl('courier-status').textContent='Refreshing confirmed deliveries...';
@@ -10316,16 +10317,19 @@ async function courierRefresh({keep=true,preview=false}={}){
     if(request!==courierState.request)return false;
     const data=courierCandidates({date,orders,clients,catalog});
     const signature=courierSignature(data);
-    courierState.rows=courierMergeRows(data.rows,keep&&sameDate?courierState.rows:[]);
+    const draft=courierReadDraft(date);
+    courierState.rows=courierMergeRows(data.rows,keep&&sameDate?courierState.rows:(draft?.rows||[]));
     courierState.date=date;courierState.data=data;courierState.signature=signature;
-    if(!sameDate)courierEl('courier-pickup').value='';
+    if(!sameDate)courierEl('courier-pickup').value=draft?.pickup||'';
     courierRenderRows();courierShowSent();
     const changed=!!priorSignature&&priorSignature!==signature;
     courierEl('courier-status').textContent=[data.rows.length+' destinations',data.unknownMethod?data.unknownMethod+' confirmed orders with missing delivery method excluded':'',changed?'Dispatch changed - review the list':''].filter(Boolean).join(' | ');
+    if(priorSnapshot||(!sameDate&&draft?.snapshot))courierRestorePreview(priorSnapshot||draft.snapshot);
+    if(courierState.snapshot&&courierState.snapshot.signature!==signature)courierEl('courier-status').textContent+=' | Saved message differs from current dispatch - review before sharing';
     if(preview&&changed){showToast('Dispatch changed. Review and preview again.');return false;}
     return true;
   }catch(error){
-    if(request===courierState.request){console.error(error);courierEl('courier-status').textContent='Could not refresh deliveries. Retry before sharing.';courierState.data=null;courierState.signature='';courierState.rows=[];courierEl('courier-rows').innerHTML='';}
+    if(request===courierState.request){console.error(error);courierEl('courier-status').textContent='Could not refresh deliveries. Retry before sharing.';courierState.data=null;courierState.signature='';const draft=courierReadDraft(date);courierState.date=date;courierState.rows=draft?.rows||[];courierEl('courier-pickup').value=draft?.pickup||'';courierRenderRows();if(draft?.snapshot)courierRestorePreview(draft.snapshot);}
     return false;
   }finally{if(request===courierState.request){courierState.busy=false;courierEl('courier-prepare').disabled=false;}}
 }
@@ -10335,7 +10339,8 @@ window.adminOpenCourierList=function(){
   const date=from&&from===to&&courierDateValid(from)?from:adminLocalDateISO(tomorrow);
   courierEl('courier-date').value=date;
   courierEl('courier-modal').classList.add('open');
-  courierRefresh({keep:true});
+  if(date===courierState.date)return;
+  courierRefresh({keep:false});
 };
 window.adminCourierRefresh=()=>courierRefresh({keep:true});
 window.adminCourierChangeDate=function(){courierEl('courier-pickup').value='';courierRefresh({keep:false});};
@@ -10343,38 +10348,59 @@ window.adminCourierSelect=function(value){
   if(courierState.busy)return;
   courierState.rows.forEach(r=>r.selected=value);courierRenderRows();courierInvalidate();
 };
+function courierReadDraft(date){try{return JSON.parse(localStorage.getItem('lookin.courier.draft.'+date)||'null');}catch(e){return null;}}
+function courierRestorePreview(snapshot){
+  courierState.snapshot=snapshot;
+  courierEl('courier-preview').value=snapshot.text??courierWhatsAppText(snapshot.doc);
+  courierEl('courier-preview').hidden=false;
+  courierEl('courier-export').hidden=false;
+}
+function courierCurrentText(){return courierEl('courier-preview').value;}
+window.adminCourierAddRow=function(){
+  if(courierState.busy)return;
+  courierState.date=courierEl('courier-date').value;
+  courierState.rows.push({key:'manual:'+Date.now()+':'+courierState.rows.length,manual:true,selected:true,name:'',address:'',contact:'',phone:'',hours:'',time:'',note:'',boxes:'',priority:false});
+  courierRenderRows();courierInvalidate();
+};
+window.adminCourierSaveDraft=function(){
+  const snap=courierState.snapshot;if(!snap)return;
+  try{
+    const rows=courierState.rows.map(({refs,...row})=>row);
+    localStorage.setItem('lookin.courier.draft.'+snap.doc.date,JSON.stringify({rows,pickup:courierEl('courier-pickup').value,snapshot:{...snap,text:courierCurrentText()}}));
+    showToast('Draft saved on this device');
+  }catch(e){showToast('Could not save draft');}
+};
 window.adminCourierPreview=async function(){
   if(courierState.busy)return;
-  if(!await courierRefresh({keep:true,preview:true}))return;
+  if(courierState.snapshot&&!confirm('Replace the editable message with the current delivery rows?'))return;
   try{
-    const doc=courierDocument(courierState.date,courierEl('courier-pickup').value,courierState.rows);
-    courierState.snapshot={doc,signature:courierState.signature};
-    courierEl('courier-preview').textContent=courierWhatsAppText(doc);
-    courierEl('courier-preview').hidden=false;
-    courierEl('courier-export').hidden=false;
+    const doc=courierDocument(courierEl('courier-date').value,courierEl('courier-pickup').value,courierState.rows);
+    courierRestorePreview({doc,signature:courierState.signature});
   }catch(error){showToast(error.message);}
 };
 window.adminCourierCopy=async function(){
   if(!courierState.snapshot)return;
-  try{await navigator.clipboard.writeText(courierWhatsAppText(courierState.snapshot.doc));showToast('Courier list copied');}
-  catch(e){const sel=window.getSelection(),range=document.createRange();range.selectNodeContents(courierEl('courier-preview'));sel.removeAllRanges();sel.addRange(range);showToast('Select and copy the preview');}
+  try{await navigator.clipboard.writeText(courierCurrentText());showToast('Courier list copied');}
+  catch(e){courierEl('courier-preview').focus();courierEl('courier-preview').select();showToast('Select and copy the preview');}
 };
 window.adminCourierWhatsApp=function(){
   if(!courierState.snapshot)return;
-  window.open('https://wa.me/?text='+encodeURIComponent(courierWhatsAppText(courierState.snapshot.doc)),'_blank','noopener,noreferrer');
+  window.open('https://wa.me/?text='+encodeURIComponent(courierCurrentText()),'_blank','noopener,noreferrer');
 };
 window.adminCourierPDF=function(){
   if(!courierState.snapshot)return;
   const win=window.open('','_blank');
   if(!win){showToast('Allow popups to open the print view');return;}
   win.opener=null;
-  win.document.open();win.document.write(courierPrintHtml(courierState.snapshot.doc));win.document.close();win.focus();
+  const doc=courierState.snapshot.doc,text=courierCurrentText();
+  const html=text===courierWhatsAppText(doc)?courierPrintHtml(doc):`<!doctype html><html lang="es"><meta charset="utf-8"><title>Hoja de reparto</title><style>@page{size:A4;margin:15mm}body{font:14px Arial,sans-serif}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.5}@media print{button{display:none}}</style><button onclick="window.print()">Imprimir / Guardar PDF</button><pre>${adminEscape(text)}</pre></html>`;
+  win.document.open();win.document.write(html);win.document.close();win.focus();
 };
 window.adminCourierMarkSent=function(){
   const snap=courierState.snapshot;if(!snap)return;
   if(!confirm('Mark this exact version as sent? Do this only after you have shared it. The copy is saved in this browser only.'))return;
   try{
-    localStorage.setItem('lookin.courier.sent.'+snap.doc.date,JSON.stringify({...snap,sentAt:new Date().toISOString()}));
+    localStorage.setItem('lookin.courier.sent.'+snap.doc.date,JSON.stringify({...snap,text:courierCurrentText(),sentAt:new Date().toISOString()}));
     // Keep at most 30 days of sent logistics documents on this device.
     const cutoff=new Date();cutoff.setDate(cutoff.getDate()-30);
     const min=adminLocalDateISO(cutoff);
@@ -10392,7 +10418,7 @@ function courierHandleInput(event){
   const index=input.closest('[data-courier-index]')?.dataset.courierIndex;
   if(field&&index!==undefined){
     const row=courierState.rows[Number(index)];
-    if(row&&['selected','priority','time','note','boxes'].includes(field))row[field]=input.type==='checkbox'?input.checked:input.value;
+    if(row&&['selected','priority','time','note','boxes','name','address','contact','phone'].includes(field))row[field]=input.type==='checkbox'?input.checked:input.value;
     courierInvalidate();
   }else if(input.id==='courier-pickup')courierInvalidate();
 }
