@@ -33,6 +33,13 @@ async function setDocData(path, data) {
 export async function fbGetSettings() {
   return await getDocData('config/settings');
 }
+// Only server-confirmed snapshots trigger Planning refreshes. The caller owns
+// the subscriptions and defers rendering while a form or transaction is open.
+export function fbListenPlanning(callback,onError) {
+  const notify=snap=>{if(!snap.metadata.fromCache&&!snap.metadata.hasPendingWrites)callback();};
+  const stops=[onSnapshot(doc(db,'config/settings'),{includeMetadataChanges:true},notify,onError),onSnapshot(query(collection(db,'orders'),orderBy('date','desc')),{includeMetadataChanges:true},notify,onError)];
+  return ()=>stops.forEach(stop=>stop());
+}
 export async function fbSaveSettings(data) {
   // Inventory is written only through the transaction below.
   const {productionStock,prepCompletions,doughStockG,doughStockDate,productionCompletions,productionHolidays,productionCalendarRevision,fixedPlanGenerationRevision,...other}=data;
@@ -204,12 +211,13 @@ export async function fbCompleteProduction(date, plan, consume, baseline=false, 
     const remote=snap.data(), completions=remote.productionCompletions||{};
     if(completions[date])return remote;
     if((expectedCalendar&&!fbSameCalendar(remote,expectedCalendar))||remote.productionHolidays?.[date]===true)throw new Error('Calendar changed. Reload before completion.');
+    if(expectedCalendar&&(!fbSame(remote.doughBatchConfig||{},expectedCalendar.doughBatchConfig||{})||!fbSame(remote.doughShelfLifeHours||{},expectedCalendar.doughShelfLifeHours||{})))throw new Error('Dough settings changed. Reload before completion.');
     if(date<'2026-12-29'||baseline!==(date==='2026-12-29'))throw new Error('Invalid production accounting date');
     if(!baseline&&!completions['2026-12-29'])throw new Error('Close 29 December baseline first');
     const stamp=new Date().toISOString();
     const result=consume(remote,Date.parse(stamp));
     const changes={...result.changes,productionCompletions:{...completions,[date]:{
-      completedAt:stamp,baseline,plan,consumed:result.consumed,shortfalls:result.shortfalls
+      completedAt:stamp,baseline,plan,consumed:result.consumed,shortfalls:result.shortfalls,inferredPrepared:result.inferredPrepared||[],inventoryWarnings:result.inventoryWarnings||[]
     }}};
     tx.update(ref,changes);
     return {...remote,...changes};

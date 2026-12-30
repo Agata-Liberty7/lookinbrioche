@@ -283,45 +283,110 @@
   }
 
   /* Prep V4: actual FEFO allocation, no virtual stock or fixed reserve. */
-  function buildTodayPrep({now,today,workingToday=true,ingredients,demands,lots}) {
+  // One preparation policy for all ingredients; only the batch constraint differs.
+  const DEFAULT_DOUGH_BATCHES = {brioche:[1250,1680,2100,2510],levadura:{min:1300,max:2300}};
+  function normalizeDoughBatches(config={}) {
+    const valid=n=>Number.isSafeInteger(n)&&n>=1&&n<=100000;
+    const fixed=config.brioche??DEFAULT_DOUGH_BATCHES.brioche;
+    const range=config.levadura??DEFAULT_DOUGH_BATCHES.levadura;
+    if(!Array.isArray(fixed)||!fixed.length||fixed.length>20||!fixed.every(valid)||!valid(range?.min)||!valid(range?.max)||range.min>range.max)throw new Error('Invalid dough batch settings');
+    return {brioche:[...new Set(fixed)].sort((a,b)=>a-b),levadura:{min:range.min,max:range.max}};
+  }
+  function planPreparation(kind,key,grams,config={}) {
+    if(!Number.isFinite(grams)||grams<0)throw new Error('Invalid preparation demand');
+    // Norms can be fractional. Round only the preparation amount up to whole grams.
+    const required=Math.ceil(grams-1e-8);
+    if(required<=0)return {total:0,batches:[]};
+    if(kind==='filling')return {total:required,batches:[]};
+    if(kind!=='dough')throw new Error('Unknown ingredient kind');
+    const settings=normalizeDoughBatches(config);
+    if(key==='levadura'){
+      const {min,max}=settings.levadura, count=Math.ceil(required/max);
+      if(count>10000)throw new Error('Too many dough batches');
+      const total=Math.max(required,count*min), base=Math.floor(total/count), remainder=total%count;
+      return {total,batches:Array.from({length:count},(_,i)=>base+(i<remainder?1:0))};
+    }
+    if(key!=='brioche')throw new Error('Unknown dough type');
+    const weights=settings.brioche, max=weights[weights.length-1], count=Math.ceil(required/max);
+    if(count>10000)throw new Error('Too many dough batches');
+    // Fewest batches first. Starting from all maximum batches, find the largest
+    // reachable reduction that still covers demand, using at most count changes.
+    const slack=count*max-required, steps=weights.slice(0,-1).map(w=>max-w);
+    const coins=new Int32Array(slack+1).fill(count+1), previous=new Int32Array(slack+1);
+    coins[0]=0;
+    for(let i=1;i<=slack;i++)for(const step of steps){
+      if(step<=i&&coins[i-step]+1<coins[i]){coins[i]=coins[i-step]+1;previous[i]=step;}
+    }
+    let reduction=slack;
+    while(coins[reduction]>count)reduction--;
+    const total=count*max-reduction, batches=[];
+    while(reduction>0){const step=previous[reduction];batches.push(max-step);reduction-=step;}
+    while(batches.length<count)batches.push(max);
+    return {total,batches:batches.sort((a,b)=>a-b)};
+  }
+
+  function buildTodayPrep({now,today,workingToday=true,ingredients,demands,lots,doughBatches={}}) {
     const hour=3600000, keyOf=x=>JSON.stringify([x.kind,x.key]);
     return ingredients.map(ingredient=>{
       const key=keyOf(ingredient);
-      const pool=lots.filter(x=>keyOf(x)===key&&Number.isFinite(x.grams)&&x.grams>0&&Number.isFinite(x.preparedAt)&&x.preparedAt<=now&&Number.isFinite(x.expiresAt)&&x.expiresAt>now&&x.expiresAt>x.preparedAt).map(x=>({...x})).sort((a,b)=>a.expiresAt-b.expiresAt);
+      const pool=lots.filter(x=>keyOf(x)===key&&Number.isFinite(x.grams)&&x.grams>0&&Number.isFinite(x.preparedAt)&&x.preparedAt<=now&&Number.isFinite(x.expiresAt)&&x.expiresAt>now&&x.expiresAt>x.preparedAt).map(x=>({...x,projected:false}));
       const days=new Map();
       const ordered=demands.filter(x=>keyOf(x)===key).sort((a,b)=>a.useAt-b.useAt||Number(a.source==='forecast')-Number(b.source==='forecast'));
-      for(const d of ordered){
-        if(!days.has(d.date))days.set(d.date,{date:d.date,useAt:d.useAt,orders:0,forecast:0,stock:0,availableStock:pool.filter(l=>l.preparedAt<=d.useAt&&l.expiresAt>d.useAt).reduce((n,l)=>n+l.grams,0),prep:0,later:0,add:0,minimum:0,issues:[],allocations:[]});
-        const row=days.get(d.date);row[d.source]+=d.grams;
-        let need=d.grams;
-        for(const lot of pool){
-          if(lot.grams<=0||lot.expiresAt<=d.useAt||lot.preparedAt>d.useAt)continue;
-          const used=Math.min(need,lot.grams);if(!used)continue;
-          lot.grams-=used;need-=used;row.stock+=used;
-          row.allocations.push({grams:used,expiresAt:lot.expiresAt,source:d.source});
+      for(const d of ordered){if(!days.has(d.date))days.set(d.date,[]);days.get(d.date).push(d);}
+      const detail=[];
+      for(const [date,entries] of days){
+        const useAt=entries[0].useAt;
+        const eligible=pool.filter(l=>l.grams>0&&l.preparedAt<=useAt&&l.expiresAt>useAt).sort((a,b)=>a.expiresAt-b.expiresAt);
+        const row={date,useAt,orders:0,forecast:0,stock:0,actualStock:0,availableStock:eligible.filter(l=>!l.projected).reduce((n,l)=>n+l.grams,0),projectedStock:eligible.filter(l=>l.projected).reduce((n,l)=>n+l.grams,0),prep:0,later:0,add:0,minimum:0,issues:[],allocations:[],batches:[],laterBatches:[],addBatches:[]};
+        for(const d of entries){
+          row[d.source]+=d.grams;
+          let need=d.grams;
+          for(const lot of eligible){
+            if(lot.grams<=0||lot.expiresAt<=d.useAt||lot.preparedAt>d.useAt)continue;
+            const used=Math.min(need,lot.grams);if(!used)continue;
+            lot.grams-=used;need-=used;row.stock+=used;if(!lot.projected)row.actualStock+=used;
+            row.allocations.push({grams:used,expiresAt:lot.expiresAt,source:d.source,projected:lot.projected});
+          }
+          if(need<=1e-8)continue;
+          if(d.source==='orders')row.minimum+=need;
+          if(d.mode==='none'){row.add+=need;continue;}
+          if(!['previous_workday','same_day_morning'].includes(d.mode)){row.issues.push('Prep mode not configured');row.later+=need;continue;}
+          if(!(d.lifeHours>0)){row.issues.push('Shelf life not configured or conflicting');row.later+=need;continue;}
+          const morning=Date.parse(d.date+'T06:00:00');
+          if(!workingToday||(d.mode==='same_day_morning'&&d.date!==today)){row.later+=need;continue;}
+          if(d.date===today&&now>=morning)row.issues.push('Production has already started');
+          if(now+d.lifeHours*hour<=d.useAt){row.later+=need;row.issues.push('Prepare later: shelf life');continue;}
+          row.prep+=need;
         }
-        if(need<=0)continue;
-        if(d.source==='orders')row.minimum+=need;
-        if(d.mode==='none'){row.add+=need;continue;}
-        if(!['previous_workday','same_day_morning'].includes(d.mode)){row.issues.push('Prep mode not configured');row.later+=need;continue;}
-        if(!(d.lifeHours>0)){row.issues.push('Shelf life not configured or conflicting');row.later+=need;continue;}
-        const morning=Date.parse(d.date+'T06:00:00');
-        if(!workingToday||(d.mode==='same_day_morning'&&d.date!==today)){row.later+=need;continue;}
-        if(d.date===today&&now>=morning)row.issues.push('Production has already started');
-        if(now+d.lifeHours*hour<=d.useAt){row.later+=need;row.issues.push('Prepare later: shelf life');continue;}
-        row.prep+=need;
+        // Round each day's work, not the whole horizon. A planned surplus can
+        // cover later requirements only while its estimated shelf life allows.
+        for(const [field,batchField,offsetFields,preparedAt] of [
+          ['prep','batches',['later','add'],now],
+          ['later','laterBatches',['add'],useAt],
+          ['add','addBatches',[],useAt]
+        ]){
+          const need=row[field];
+          const plan=planPreparation(ingredient.kind,ingredient.key,need,doughBatches);
+          row[field]=plan.total;row[batchField]=plan.batches;
+          let extra=Math.max(0,plan.total-need);
+          for(const other of offsetFields){const cover=Math.min(extra,row[other]);row[other]-=cover;extra-=cover;}
+          if(extra>1e-8&&ingredient.lifeHours>0&&field!=='add'&&!(field==='later'&&row.issues.some(x=>x==='Prep mode not configured'||x==='Shelf life not configured or conflicting'))){
+            const expiresAt=preparedAt+ingredient.lifeHours*hour;
+            if(expiresAt>useAt)pool.push({grams:extra,preparedAt,expiresAt,projected:true});
+          }
+        }
+        detail.push(row);
       }
-      const detail=[...days.values()];
       const sum=k=>detail.reduce((n,r)=>n+r[k],0);
       const last=detail[detail.length-1];
-      const deficit=sum('orders')+sum('forecast')-sum('stock');
-      const surplus=last?pool.filter(l=>l.preparedAt<=last.useAt&&l.expiresAt>last.useAt).reduce((n,l)=>n+l.grams,0):0;
-      return {...ingredient,days:detail,orders:sum('orders'),forecast:sum('forecast'),stock:sum('stock'),balance:deficit>0?-deficit:surplus,prep:sum('prep'),later:sum('later'),add:sum('add'),minimum:detail[0]?.minimum||0};
+      const deficit=sum('orders')+sum('forecast')-sum('actualStock');
+      const surplus=last?pool.filter(l=>!l.projected&&l.preparedAt<=last.useAt&&l.expiresAt>last.useAt).reduce((n,l)=>n+l.grams,0):0;
+      return {...ingredient,days:detail,orders:sum('orders'),forecast:sum('forecast'),stock:sum('actualStock'),balance:deficit>1e-8?-deficit:surplus,prep:sum('prep'),later:sum('later'),add:sum('add'),minimum:detail[0]?.minimum||0};
     });
   }
 
   global.LookinPlanningCore = Object.freeze({
     itemKey, aggregateItems, unitsFromItems, mergeFixedAndActualItems, qtyWithSpare, buildPrepProjection,
-    buildProductionHorizon, forecastAdditionalItems, forecastWeightedItems, buildTodayPrep
+    buildProductionHorizon, forecastAdditionalItems, forecastWeightedItems, buildTodayPrep, normalizeDoughBatches, planPreparation
   });
 })(typeof window !== 'undefined' ? window : globalThis);

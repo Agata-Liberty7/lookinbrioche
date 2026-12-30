@@ -846,7 +846,7 @@ html.dark .prep-v5-date-row .prep-deficit,html.dark .prep-v5-summary .prep-defic
 }
 </style>
 
-<script src="planning-core.js?v=3"></script>
+<script src="planning-core.js?v=4"></script>
 
 <style>
   /* LOOKIN CLIENT STABLE CHECKBOX VISUAL V3 */
@@ -2406,7 +2406,7 @@ formatPrice = function(n) {
 };
 </script>
 <script type="module">
-import { fbMutateProductionStock, fbGetSettings, fbSaveSettings, fbGetCatalog, fbSaveProduct, fbDeleteProduct,
+import { fbListenPlanning, fbMutateProductionStock, fbGetSettings, fbSaveSettings, fbGetCatalog, fbSaveProduct, fbDeleteProduct,
          fbGetOrders, fbCreateOrderIfAbsent, fbUpdateOrder, fbCompleteDispatch, fbCompleteProduction, fbSetProductionHoliday, fbDeleteOrder, fbListenOrders,
          fbGetClients, fbSaveClient, fbDeleteClient,
          fbGetProductionRoute, fbSaveProductionRoute } from './firebase.js';
@@ -2769,7 +2769,7 @@ window._doAdminLogin = window.doAdminLogin = async () => {
   }
 };
 document.getElementById('adm-pass').addEventListener('keydown',e=>{if(e.key==='Enter')window.doAdminLogin();});
-window._adminLogout = window.adminLogout = () => { sessionStorage.removeItem('adminAuth'); if(_unsubOrders)_unsubOrders(); location.reload(); };
+window._adminLogout = window.adminLogout = () => { sessionStorage.removeItem('adminAuth'); if(_unsubOrders)_unsubOrders(); adminStopPlanningWatch(); location.reload(); };
 
 window.switchTab = tab => {
   document.querySelectorAll('.admin-tab').forEach((el,i)=>{
@@ -2777,12 +2777,14 @@ window.switchTab = tab => {
   });
   document.querySelectorAll('.admin-section').forEach(s=>s.classList.remove('active'));
   document.getElementById('tab-'+tab).classList.add('active');
+  if(tab!=='planning') adminStopPlanningWatch();
   if(tab==='orders')   renderOrders(false);
   if(tab==='planning') {
     _planningView = 'rolling';
     adminPlanningOverrideStart='';_planningMobileDayIndex=0;
     _planningWeekOffset = 0;
     renderWeeklyPlanning();
+    adminStartPlanningWatch();
     adminRefreshPlanningSettings();
   }
   if(tab==='catalog')  { fbGetCatalog().then(d=>{_catalog=d;renderCatalog();}); }
@@ -3581,23 +3583,23 @@ function adminNextOpenProductionDate(date) {
 }
 let adminProductionClosing=false;
 window.adminCompleteProductionDay=async date=>{
-  if(adminCalendarSaving||adminProductionClosing||adminPrepReadySaving||adminStockSaving||adminProductionCompleted(date)||date>adminDateOnlyKey(new Date()))return;
+  if(adminCalendarSaving||adminProductionClosing||adminStockSaving||adminProductionCompleted(date)||date>adminDateOnlyKey(new Date()))return;
   const plan=adminBuildProductionDayPlan(date);
   const baseline=date===PRODUCTION_TRACKING_START;
   if(!baseline&&(plan.dayConfig.mode==='off'||!plan.plannedItems.length||plan.pendingAssortment>0||plan.unresolvedRoutingProducts?.length||plan.incompatibleProducts?.length)){showToast('Resolve production plan first');return;}
   const older=adminOpenProductionDates().find(d=>d<date);
   if(older){showToast('Close '+older+' first');return;}
-  if(!confirm(baseline?'Close 29 December without deduction? Enter actual stock after closing.':'Complete '+date+' and deduct planned usage? Correct physical stock AFTER completion.'))return;
+  if(!confirm(baseline?'Close 29 December without deduction? Enter actual stock after closing.':'Complete '+date+'? Planned preparation and usage will be accounted for. Correct physical stock after completion if needed.'))return;
   adminProductionClosing=true;
   try{
     // Settings is shared with the storefront: store only production totals, not customer/order data.
     const snapshot={...plan,confirmedOrders:[],fixedClientRows:[],plannedItems:plan.plannedItems.map(i=>({id:String(i.id||i.productId||''),variantKey:String(i.variantKey||'standard'),name:String(i.name||''),sku:String(i.sku||''),weight:String(i.weight||''),qty:Number(i.qty)}))};
-    const settings=await fbCompleteProduction(date,JSON.parse(JSON.stringify(snapshot)),(remote,at)=>baseline?{changes:{},consumed:[],shortfalls:[]}:adminConsumeProductionStock(plan.plannedItems,remote,Math.min(at,Date.parse(date+'T23:59:59'))),baseline,getSettings());
+    const settings=await fbCompleteProduction(date,JSON.parse(JSON.stringify(snapshot)),(remote,at)=>baseline?{changes:{},consumed:[],shortfalls:[]}:adminConsumeProductionStock(plan.plannedItems,remote,Math.min(at,Date.parse(date+'T23:59:59')),date),baseline,getSettings());
     saveSettingsCache(settings);
     _planningView='rolling';adminPlanningOverrideStart='';_planningWeekOffset=0;_planningMobileDayIndex=0;
-    renderWeeklyPlanning();showToast(settings.productionCompletions?.[date]?.shortfalls?.some(x=>!x.unknown)?'Production completed · check stock shortfall':'Production completed');
+    renderWeeklyPlanning();showToast(settings.productionCompletions?.[date]?.inventoryWarnings?.length?'Production completed · check stock dates':'Production completed');
   }catch(e){console.error(e);showToast(e.message||'Production completion failed');}
-  finally{adminProductionClosing=false;}
+  finally{adminProductionClosing=false;adminQueuePlanningRefresh();}
 };
 // A holiday occurrence is separate from the destination day's recurring order.
 // Generated orders keep their source key, including cancellations, so no duplicate
@@ -4909,7 +4911,7 @@ function adminRenderStock() {
     const details=lots.map((x,index)=>{
       const end=Date.parse(x.expiresAt), isExpired=Number.isFinite(end)&&end<=now;
       if(!(Number(x.grams)>0)||isExpired!==expired)return '';
-      return `<div class="stock-lot-row"><b>${adminEscape(weight(Number(x.grams)))}</b><span>${adminEscape(fmt(x.expiresAt))}</span><button type="button" class="btn btn-sm btn-outline" data-lot="${adminEscape(JSON.stringify(x))}" onclick="adminStockOpenForm(this,'adjust',${index})">Adjust</button></div>`;
+      return `<div class="stock-lot-row"><b>${adminEscape(weight(Number(x.grams)))}</b><span>${adminEscape(fmt(x.expiresAt))}${x.estimated?'<small style="display:block">Estimated date</small>':''}</span><button type="button" class="btn btn-sm btn-outline" data-lot="${adminEscape(JSON.stringify(x))}" onclick="adminStockOpenForm(this,'adjust',${index})">Adjust</button></div>`;
     }).join('');
     return `<details data-stock-row data-stock-section="${expired?'expired':'available'}" data-group="${group}" data-key="${adminEscape(key)}" data-life="${life||''}" data-has-life="${life?'1':'0'}" class="stock-compact-row">
       <summary><b>${adminEscape(label)}${!expired&&totals.unknown?`<small class="stock-unknown">${weight(totals.unknown)} · expiry unknown</small>`:''}</b><b class="stock-amount${!expired&&totals.available>0?' stock-positive':''}">${status}</b><span class="stock-chevron" aria-hidden="true"></span></summary>
@@ -4984,18 +4986,37 @@ window.adminSaveStockV2=async button=>{
     window._settings={...settings};saveSettingsCache(window._settings);
     renderWeeklyPlanning();showToast('Stock saved');
   }catch(e){console.error(e);showToast(e.message||'Error saving stock');}
-  finally{adminStockSaving=false;button.disabled=false;}
+  finally{adminStockSaving=false;button.disabled=false;adminQueuePlanningRefresh();}
 };
 
 let _planningMode = 'production';
-let adminPlanningRefreshVersion=0;
+let adminPlanningRefreshVersion=0, adminPlanningRefreshTimer=null, adminPlanningWatchStop=null;
+function adminPlanningActive(){return sessionStorage.getItem('adminAuth')==='1'&&!!document.getElementById('tab-planning')?.classList.contains('active');}
+function adminPlanningBusy(){return adminCalendarSaving||adminProductionClosing||adminStockSaving||_fixedPlanAutoCreateRunning||(_planningMode==='stock'&&!!document.querySelector('#planning-stock-content [data-stock-form]:not([hidden])'));}
+function adminQueuePlanningRefresh(delay=150){
+  if(!adminPlanningActive())return;
+  ++adminPlanningRefreshVersion;
+  clearTimeout(adminPlanningRefreshTimer);
+  adminPlanningRefreshTimer=setTimeout(()=>{adminPlanningRefreshTimer=null;adminRefreshPlanningSettings();},delay);
+}
+function adminStartPlanningWatch(){
+  if(adminPlanningWatchStop)return;
+  adminPlanningWatchStop=fbListenPlanning(()=>adminQueuePlanningRefresh(),e=>console.error('Planning live updates failed',e));
+}
+function adminStopPlanningWatch(){
+  if(adminPlanningWatchStop)adminPlanningWatchStop();
+  adminPlanningWatchStop=null;clearTimeout(adminPlanningRefreshTimer);adminPlanningRefreshTimer=null;++adminPlanningRefreshVersion;
+}
 async function adminRefreshPlanningSettings(){
+  if(!adminPlanningActive())return;
+  if(adminPlanningBusy()){adminQueuePlanningRefresh(400);return;}
   const version=++adminPlanningRefreshVersion, before=getSettings();
   try{
     const [remote,orders]=await Promise.all([fbGetSettings(),fbGetOrders()]);
-    if(version!==adminPlanningRefreshVersion||before!==getSettings()||adminCalendarSaving||adminProductionClosing||adminStockSaving||adminPrepReadySaving||!document.getElementById('tab-planning')?.classList.contains('active'))return;
+    if(version!==adminPlanningRefreshVersion||!adminPlanningActive())return;
+    if(before!==getSettings()||adminPlanningBusy()){adminQueuePlanningRefresh(400);return;}
     if(remote){saveSettingsCache({...before,...remote});_orders=orders;renderWeeklyPlanning();}
-  }catch(e){console.error('Planning refresh failed',e);showToast('Planning refresh failed');}
+  }catch(e){console.error('Planning refresh failed',e);}
 }
 
 window.setPlanningMode = mode => {
@@ -5359,83 +5380,38 @@ function adminPrepTodaySnapshot(now=new Date()) {
       }
     }
   }
-  const rows=core.buildTodayPrep({now:now.getTime(),today,workingToday:adminProductionDayConfig(today,settings)?.mode!=='off',ingredients,demands,lots});
+  const rows=core.buildTodayPrep({now:now.getTime(),today,workingToday:adminProductionDayConfig(today,settings)?.mode!=='off',ingredients,demands,lots,doughBatches:settings.doughBatchConfig});
   return {today,dates,rows,warnings:[...warnings]};
 }
 window.adminPreviewTodayPrep=()=>{
   const r=adminPrepTodaySnapshot();console.table(r.rows.map(({label,orders,forecast,stock,prep,later,add})=>({label,orders,forecast,stock,prep,later,add})));return r;
 };
-let adminPrepReadySaving=false;
-const adminPrepReadyRows=new Map();
-function adminPrepTaskKey(r){return [r.kind,r.key,r.targetDate].join('|');}
-function adminPrepReadyButton(r,esc){
-  if(!(r.make>0)||r.issue)return '';
-  const id=adminPrepTaskKey(r);
-  const settings=getSettings(), group=r.kind==='dough'?'dough':'fillings';
-  const expected=adminStockSnapshot(settings)[group]?.[r.key]||{};
-  const records=settings?.prepCompletions?.[id]||[];
-  adminPrepReadyRows.set(id,{...r,expected,revision:records.length,calendarRevision:Number(settings.productionCalendarRevision||0)});
-  return `<button type="button" class="btn btn-sm btn-outline" data-prep-ready="${esc(id)}" onclick="adminPrepOpenReady(this)">Mark ready</button><div data-prep-ready-form hidden style="margin-top:5px"><label>Actual prepared weight, g<input type="number" min="1" step="1" placeholder="Enter actual weight" data-prep-grams></label><label>Prepared at<input type="datetime-local" data-prep-time></label><button type="button" class="btn btn-sm btn-primary" onclick="adminPrepConfirmReady(this)">Confirm &amp; add to Stock</button> <button type="button" class="btn btn-sm btn-outline" onclick="this.closest('[data-prep-ready-form]').hidden=true">Cancel</button></div>`;
-}
-window.adminPrepOpenReady=button=>{
-  const form=button.nextElementSibling;
-  if(!form||!form.matches('[data-prep-ready-form]'))return;
-  form.hidden=false;form.querySelector('[data-prep-time]').value=adminStockLocalTime(Date.now());
-};
-window.adminPrepConfirmReady=async button=>{
-  if(adminCalendarSaving||adminPrepReadySaving||adminStockSaving||adminProductionClosing)return;
-  const form=button.closest('[data-prep-ready-form]');
-  const id=form?.previousElementSibling?.dataset.prepReady;
-  const r=adminPrepReadyRows.get(id);if(!r)return;
-  const grams=Number(form.querySelector('[data-prep-grams]').value);
-  const prepared=Date.parse(form.querySelector('[data-prep-time]').value);
-  if(!Number.isSafeInteger(grams)||grams<=0||!Number.isFinite(prepared)||prepared>Date.now()){showToast('Enter actual weight and preparation time');return;}
-  const expires=prepared+r.lifeHours*3600000;
-  if(!Number.isFinite(expires)||expires<=Date.now()||expires<=r.useAt){showToast('This preparation expires before planned production');return;}
-  adminPrepReadySaving=true;button.disabled=true;
-  try{
-    const group=r.kind==='dough'?'dough':'fillings';
-    const settings=await fbMutateProductionStock(remote=>{
-      if(Number(remote.productionCalendarRevision||0)!==r.calendarRevision||remote.productionCompletions?.[r.targetDate]||remote.productionHolidays?.[r.targetDate]===true)throw new Error('Calendar changed. Reload Prep.');
-      const stock=adminStockSnapshot(remote),item=stock[group]?.[r.key]||{};
-      const completions={...(remote.prepCompletions||{})};
-      const records=completions[id]||[];
-      if(records.length!==r.revision||!adminInventoryEqual(item,r.expected))throw new Error('Prep or Stock changed. Reload before confirming.');
-      const lives=r.kind==='dough'?[adminDoughShelfLifeHours(r.key,remote)]:adminStockLives(r.key);
-      if(lives.length!==1||lives[0]!==r.lifeHours)throw new Error('Shelf life changed. Reload before confirming.');
-      const stamp=new Date().toISOString();
-      const lot={grams,preparedAt:new Date(prepared).toISOString(),expiresAt:new Date(expires).toISOString(),prepTask:id,prepRevision:r.revision};
-      const lots=[...adminStockLots(item),lot];
-      const entry={...item,lots,grams:lots.reduce((n,x)=>n+Number(x.grams||0),0),updatedAt:stamp};
-      stock[group][r.key]=entry;
-      completions[id]=[...records,{grams,preparedAt:lot.preparedAt,expiresAt:lot.expiresAt,confirmedAt:stamp,prepDay:r.prepDay,targetDate:r.targetDate,label:r.label}];
-      const changes={productionStock:stock,prepCompletions:completions};
-      if(group==='dough'&&r.key==='brioche'){changes.doughStockG=adminStockTotals(entry).available;changes.doughStockDate=adminDateOnlyKey(new Date());}
-      return changes;
-    });
-    window._settings={...settings};saveSettingsCache(window._settings);
-    renderWeeklyPlanning();showToast('Preparation saved to Stock');
-  }catch(e){console.error(e);showToast(e.message||'Error confirming preparation');}
-  finally{adminPrepReadySaving=false;button.disabled=false;}
-};
 function adminRenderPrepWeek(grid,start,end){
-  adminPrepReadyRows.clear();
   const expanded=new Set([...grid.querySelectorAll('details[data-prep-key][open]')].map(x=>x.dataset.prepKey));
   let p;try{p=adminPrepTodaySnapshot();}catch(e){console.error(e);grid.innerHTML='<div class="info-box">'+adminEscape(e.message)+'</div>';return;}
   const esc=adminEscape, date=x=>x?adminPlanningShortDate(x):'—';
-  const weight=x=>new Intl.NumberFormat('es-ES',{useGrouping:'always',maximumFractionDigits: x>=1000?3:0}).format(x>=1000?x/1000:x)+(x>=1000?' kg':' g');
+  const weight=x=>new Intl.NumberFormat('es-ES',{useGrouping:'always',maximumFractionDigits:3}).format(x/1000);
   const range=document.getElementById('planning-range');if(range)range.textContent='Today · '+date(p.today);
   const row=r=>{
     const key=r.kind+'|'+r.key;
-    const prepDays=r.days.filter(d=>d.prep>0);
-    const latest=prepDays[prepDays.length-1];
-    const ready=latest?adminPrepReadyButton({...r,make:Math.ceil(r.prep),targetDate:latest.date,prepDay:p.today,useAt:latest.useAt,issue:null},esc):'';
-    const amount=r.recorded?(r.balance>0?'+':r.balance<0?'−':'')+weight(Math.abs(r.balance)):'—';
-    const detail=r.days.map(d=>`<div class="prep-v5-date-row"><b>${esc(date(d.date))}</b><span>${weight(d.orders)}</span><span class="${r.recorded&&d.availableStock<d.orders?'prep-deficit':'prep-covered'}">${r.recorded?weight(d.availableStock):'—'}</span><b class="${d.prep>0?'prep-deficit':'prep-covered'}">${weight(d.prep)}</b></div>${d.later||d.add||d.issues.length?`<div class="prep-v5-notes">${[d.later?'Prepare later: '+weight(d.later):'',d.add?'Replenish: '+weight(d.add):'',...new Set(d.issues)].filter(Boolean).map(x=>`<div>${esc(x)}</div>`).join('')}</div>`:''}`).join('');
-    return `<details data-prep-key="${esc(key)}" ${expanded.has(key)?'open':''}><summary class="prep-v4-line prep-v5-summary"><b>${esc(r.label)}</b><b class="prep-v5-amount ${!r.recorded?'prep-v6-neutral':r.balance<0?'prep-deficit':'prep-covered'}">${amount}</b><span class="prep-v5-chevron" aria-hidden="true"></span></summary><div class="prep-v4-detail prep-v5-detail"><div class="prep-v5-date-row prep-v5-head"><span>Date</span><span>Required</span><span>Stock</span><span>Prepare</span></div>${detail}${!r.recorded?'<small>Stock not recorded — verify physical quantity.</small>':''}<div class="prep-v5-total"><b>Prepare today</b><b class="${r.prep>0?'prep-deficit':'prep-covered'}">${weight(r.prep)}</b></div>${ready?`<div class="prep-v5-ready">${ready}</div>`:''}</div></details>`;
+    const batchText=batches=>batches?.length>1?batches.map(weight).join(' + '):'';
+    const detail=r.days.map(d=>{
+      const total=d.prep+d.later+d.add;
+      const groups=[['Today',d.prep,d.batches],['Later',d.later,d.laterBatches],['Replenish',d.add,d.addBatches]].filter(x=>x[1]>0);
+      const notes=groups.map(([label,grams,batches])=>{
+        const split=batchText(batches);
+        if(groups.length>1)return label+': '+weight(grams)+(split?' ('+split+')':'');
+        if(label==='Today')return split;
+        return label+(split?': '+split:'');
+      }).filter(Boolean);
+      const available=d.availableStock+d.projectedStock;
+      const stockText=r.recorded?weight(available):d.projectedStock?weight(d.projectedStock):'—';
+      return `<div class="prep-v5-date-row"><b>${esc(date(d.date))}</b><span>${weight(d.orders)}</span><span class="prep-covered">${stockText}${d.projectedStock?'<small style="display:block">plan</small>':''}</span><b class="${total>0?'prep-deficit':'prep-covered'}">${weight(total)}</b></div>${notes.length?`<div class="prep-v5-notes" style="text-align:right">${notes.map(x=>`<div>${esc(x)}</div>`).join('')}</div>`:''}`;
+    }).join('');
+    return `<details data-prep-key="${esc(key)}" ${expanded.has(key)?'open':''}><summary class="prep-v4-line prep-v5-summary"><b>${esc(r.label)}</b><b class="prep-v5-amount ${r.prep>0?'prep-deficit':'prep-covered'}">${weight(r.prep)} kg<small style="text-align:right">Today</small></b><span class="prep-v5-chevron" aria-hidden="true"></span></summary><div class="prep-v4-detail prep-v5-detail"><div class="prep-v5-date-row prep-v5-head"><span>Date · kg</span><span>Required</span><span>Stock</span><span>Prepare</span></div>${detail}${!r.recorded?'<small>Stock not recorded</small>':''}</div></details>`;
   };
   const warnings=[...p.warnings];
-  for(const r of p.rows)for(const issue of new Set(r.days.flatMap(d=>d.issues)))if(issue!=='Prepare later: shelf life'&&issue!=='Production has already started')warnings.push(r.label+': '+issue);
+  for(const r of p.rows)for(const issue of new Set(r.days.flatMap(d=>d.issues)))if(issue!=='Prepare later: shelf life')warnings.push(r.label+': '+issue);
   grid.innerHTML=`<div class="prep-v4"><div class="prep-v4-context"><span><b>${esc(p.dates.map(date).join(' · '))}</b></span><div><button class="btn btn-sm ${adminPrepHorizon()===1?'':'btn-outline'}" onclick="adminSetPrepHorizon(1)">1 day</button> <button class="btn btn-sm ${adminPrepHorizon()===2?'':'btn-outline'}" onclick="adminSetPrepHorizon(2)">2 days</button></div></div>${['dough','filling'].map(kind=>{const rows=p.rows.filter(r=>r.kind===kind&&r.orders>0);return `<div class="prep-v4-section">${kind==='dough'?'Dough':'Fillings'}</div>${rows.map(row).join('')||'<small style="display:block;padding:10px 4px">No demand</small>'}`;}).join('')}${warnings.length?`<details class="prep-planning-warnings" style="margin-top:12px"><summary>Needs review (${warnings.length})</summary>${warnings.map(x=>'<div>'+esc(x)+'</div>').join('')}</details>`:''}</div>`;
 }
 /* LOOKIN PRODUCTION UI V1 */
@@ -6399,7 +6375,7 @@ function adminHolidayMoves(orders,before,after,today,changedDate){
 }
 window.adminToggleProductionHoliday=async date=>{
   const today=adminDateOnlyKey(new Date());
-  if(adminCalendarSaving||_fixedPlanAutoCreateRunning||adminProductionClosing||adminStockSaving||adminPrepReadySaving||date<today||date<=PRODUCTION_TRACKING_START)return;
+  if(adminCalendarSaving||_fixedPlanAutoCreateRunning||adminProductionClosing||adminStockSaving||date<today||date<=PRODUCTION_TRACKING_START)return;
   adminCalendarSaving=true;
   try{
     const remote=await fbGetSettings();
@@ -6428,7 +6404,7 @@ window.adminToggleProductionHoliday=async date=>{
     _orders=orders.map(o=>{const m=byId.get(o.id);return m?{...o,delivery:{...o.delivery,date:m.target},fixedPlanCalendarTransfer:m.target===m.origin?null:{origin:m.origin,target:m.target},...(o.status==='confirmed'?{confirmationStatus:'pending',confirmationSentAt:''}:{})}:o;});
     renderWeeklyPlanning();showToast(closing?'Day off saved':'Day reopened');
   }catch(e){console.error(e);showToast(e.message||'Calendar update failed');}
-  finally{adminCalendarSaving=false;}
+  finally{adminCalendarSaving=false;adminQueuePlanningRefresh();}
 };
 
 
@@ -8260,14 +8236,14 @@ function adminConfirmedOrderTotals(order, items) {
 
 
 // Daily production consumption uses the same recipe norms and spare as Prep.
-function adminConsumeProductionStock(items,settings,at) {
+function adminConsumeProductionStock(items,settings,at,date) {
   const stock=adminStockSnapshot(settings);
   const catalog=new Map((_catalog||[]).map(p=>[String(p.id),p]));
-  const demand=new Map(), consumed=[], shortfalls=[];
-  const add=(group,key,grams)=>{
+  const demand=new Map(), consumed=[], shortfalls=[], inferredPrepared=[], inventoryWarnings=[];
+  const add=(group,key,grams,mode)=>{
     if(!key||!Number.isFinite(grams)||grams<=0)return;
-    const id=JSON.stringify([group,key]);
-    demand.set(id,(demand.get(id)||0)+grams);
+    const id=JSON.stringify([group,key]), entry=demand.get(id)||{grams:0,modes:new Set()};
+    entry.grams+=grams;entry.modes.add(mode);demand.set(id,entry);
   };
   for(const item of adminAggregateProductionItems(items)){
     const product=catalog.get(String(item.id||item.productId||''));
@@ -8279,34 +8255,53 @@ function adminConsumeProductionStock(items,settings,at) {
     const dg=Number(adminProductionDoughPerPiece(item,catalog)),fg=Number(adminProductionFillingPerPiece(item,catalog));
     if(!(dg>0))throw new Error('Missing dough norm: '+product.id);
     if(fg>0&&!product.fillingKey)throw new Error('Missing filling assignment: '+product.id);
-    add('dough',adminProductProductionMode(product)==='fry'?'levadura':'brioche',dg*qty);
-    add('fillings',product.fillingKey,fg*qty);
+    add('dough',adminProductProductionMode(product)==='fry'?'levadura':'brioche',dg*qty,adminProductDoughPrepMode(product));
+    add('fillings',product.fillingKey,fg*qty,adminProductFillingPrepMode(product));
   }
   let briocheChanged=false;
-  for(const [id,needed] of demand){
-    const [group,key]=JSON.parse(id), item=stock[group]?.[key];
-    if(!item){shortfalls.push({group,key,grams:needed,unknown:true});continue;}
+  for(const [id,requirement] of demand){
+    const [group,key]=JSON.parse(id), item=stock[group]?.[key]||{}, needed=requirement.grams;
     const lots=adminStockLots(item);
     const candidates=lots.map((lot,index)=>({lot,index,end:Date.parse(lot.expiresAt),start:Date.parse(lot.preparedAt)}))
       .filter(x=>Number.isFinite(x.end)&&x.end>at&&Number.isFinite(x.start)&&x.start<=at&&Number.isFinite(Number(x.lot.grams))&&Number(x.lot.grams)>0)
       .sort((a,b)=>a.end-b.end||a.start-b.start||a.index-b.index);
     let left=needed;
     for(const {lot} of candidates){
-      if(left<=0)break;
+      if(left<=1e-8)break;
       const take=Math.min(left,Number(lot.grams));
       lot.grams=Number(lot.grams)-take;left-=take;
       consumed.push({group,key,grams:take,preparedAt:lot.preparedAt,expiresAt:lot.expiresAt});
     }
-    if(left>0)shortfalls.push({group,key,grams:left,unknown:item.grams==null&&!Array.isArray(item.lots)});
-    if(left===needed)continue;
-    const remaining=lots.filter(l=>Number(l.grams)>0);
+    if(left>1e-8){
+      // Closing certifies the production, not a separately measured prep weight.
+      // Infer only what the closing day needed, never future prep or existing stock.
+      const plan=window.LookinPlanningCore.planPreparation(group==='dough'?'dough':'filling',key,left,settings.doughBatchConfig);
+      const extra=Math.max(0,plan.total-left);
+      const lives=group==='dough'?[adminDoughShelfLifeHours(key,settings)]:adminStockLives(key);
+      const life=lives.length===1&&lives[0]>0?lives[0]:null;
+      let prepDate=date;
+      if(requirement.modes.has('previous_workday')){
+        prepDate='';
+        for(let i=1;i<=35;i++){const candidate=adminAddDateDays(date,-i);if(adminProductionDayConfig(candidate,settings)?.mode!=='off'){prepDate=candidate;break;}}
+      }
+      // Use the beginning of the planned prep day conservatively. This is an
+      // estimate, not evidence of actual preparation time or food safety.
+      const prepAt=prepDate&&Number.isFinite(Date.parse(prepDate+'T00:00:00'))?Math.min(at,Date.parse(prepDate+'T00:00:00')):null;
+      const expiry=prepAt!==null&&life?prepAt+life*3600000:null;
+      const preparedAt=prepAt===null?null:new Date(prepAt).toISOString(), expiresAt=expiry===null?null:new Date(expiry).toISOString();
+      inferredPrepared.push({group,key,grams:plan.total,batches:plan.batches,used:left,remaining:extra,preparedAt,expiresAt,estimated:true});
+      consumed.push({group,key,grams:left,preparedAt,expiresAt,inferred:true});
+      if(extra>1e-8)lots.push({grams:extra,preparedAt,expiresAt,estimated:true,productionDate:date});
+      if((extra>1e-8&&(expiry===null||expiry<=at))||lots.some(l=>Number(l.grams)>0&&(!Number.isFinite(Date.parse(l.preparedAt))||!Number.isFinite(Date.parse(l.expiresAt)))))inventoryWarnings.push({group,key,reason:'Review unknown or estimated stock dates'});
+    }
+    const remaining=lots.filter(l=>Number(l.grams)>1e-8);
     stock[group][key]={...item,lots:remaining,grams:remaining.reduce((n,l)=>n+Number(l.grams),0),updatedAt:new Date(at).toISOString()};
     if(group==='dough'&&key==='brioche')briocheChanged=true;
   }
-  if(!consumed.length)return {changes:{},consumed,shortfalls};
+  if(!demand.size)return {changes:{},consumed,shortfalls,inferredPrepared,inventoryWarnings};
   const changes={productionStock:stock};
   if(briocheChanged){changes.doughStockG=adminStockTotals(stock.dough.brioche,at).available;changes.doughStockDate=adminDateOnlyKey(new Date(at));}
-  return {changes,consumed,shortfalls};
+  return {changes,consumed,shortfalls,inferredPrepared,inventoryWarnings};
 }
 
 window.changeOrderStatus = async (id,status,select) => {
@@ -10992,6 +10987,11 @@ function adminRenderDoughShelfLifeSettings(settings) {
       </div><small>Applies to new stock additions only.</small></div>`);
   }
   for(const key of ['brioche','levadura']) document.getElementById('s-dough-life-'+key).value=adminDoughShelfLifeHours(key,settings);
+  if(!document.getElementById('dough-batch-settings'))document.getElementById('dough-shelf-life-settings').insertAdjacentHTML('afterend',`<div id="dough-batch-settings" class="info-box" style="margin-top:12px"><b>Dough batches (g)</b><div class="form-grid" style="margin-top:8px"><div class="form-group" style="grid-column:1/-1"><label for="s-dough-batch-brioche">Brioche · allowed weights, comma separated</label><input id="s-dough-batch-brioche" type="text"></div><div class="form-group"><label for="s-dough-batch-min">Levadura · minimum</label><input id="s-dough-batch-min" type="number" min="1" max="100000" step="1"></div><div class="form-group"><label for="s-dough-batch-max">Levadura · maximum</label><input id="s-dough-batch-max" type="number" min="1" max="100000" step="1"></div></div></div>`);
+  const batches=window.LookinPlanningCore.normalizeDoughBatches(settings.doughBatchConfig);
+  document.getElementById('s-dough-batch-brioche').value=batches.brioche.join(', ');
+  document.getElementById('s-dough-batch-min').value=batches.levadura.min;
+  document.getElementById('s-dough-batch-max').value=batches.levadura.max;
 }
 function adminProductionWeekSettings(settings=getSettings()) {
   const saved = settings?.productionWeek || {};
@@ -11238,11 +11238,16 @@ window.saveSettingsForm = async () => {
     if(!input?.value.trim()||!Number.isSafeInteger(value)||value<1||value>876000){showToast('Enter valid dough shelf life in whole hours');return;}
     doughShelfLifeHours[key]=value;
   }
+  let doughBatchConfig;
+  try{
+    doughBatchConfig=window.LookinPlanningCore.normalizeDoughBatches({brioche:document.getElementById('s-dough-batch-brioche').value.trim().split(/[\s,;]+/).map(Number),levadura:{min:Number(document.getElementById('s-dough-batch-min').value),max:Number(document.getElementById('s-dough-batch-max').value)}});
+  }catch(e){showToast(e.message);return;}
   const fillingRegistry=adminReadFillingEditor();
   if(!fillingRegistry)return;
   const s={...getSettings()};
   s.fillingRegistry=fillingRegistry;
   s.doughShelfLifeHours=doughShelfLifeHours;
+  s.doughBatchConfig=doughBatchConfig;
   s.productCategories=categories;
   s.shopName=document.getElementById('s-name').value.trim()||'Panadería';
   s.shopTagline=document.getElementById('s-tagline').value.trim();
